@@ -1,0 +1,15 @@
+# Il2CppDumper output for the current game build. Regenerate after a game update.
+dump/
+
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.idea/
+
+# Exported avatars are built from third-party VRChat avatars and are large.
+*.avatar
+*.navatar
+*.manifest.json

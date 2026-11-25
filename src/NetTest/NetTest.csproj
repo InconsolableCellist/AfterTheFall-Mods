@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test of the network sync's pure parts in src/CustomAvatars/Net/: the wire codec, the face
+    quantisation, the gate, the hard limits, the handshake and the whole session state machine,
+    run over a fake carrier with simulated peers (some with the mod, one without). Runs without
+    the game or Unity:
+    dotnet run -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>AtfNetTest</AssemblyName>
+    <RootNamespace>AtfNetTest</RootNamespace>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\CustomAvatars\Net\NetProtocol.cs" Link="Shared\NetProtocol.cs" />
+    <Compile Include="..\CustomAvatars\Net\FaceCodec.cs" Link="Shared\FaceCodec.cs" />
+    <Compile Include="..\CustomAvatars\Net\NetCore.cs" Link="Shared\NetCore.cs" />
+    <Compile Include="..\CustomAvatars\Net\NetSession.cs" Link="Shared\NetSession.cs" />
+    <Compile Include="..\CustomAvatars\Face\FaceState.cs" Link="Shared\FaceState.cs" />
+    <Compile Include="..\CustomAvatars\Face\UEShapes.cs" Link="Shared\UEShapes.cs" />
+    <Compile Include="..\CustomAvatars\Face\FaceParams.cs" Link="Shared\FaceParams.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test of the pure glove geometry in src/CustomAvatars/GloveMath.cs, on synthetic hands built
+    with the game's real finger hierarchy. Runs without the game or Unity:  dotnet run -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>AtfGloveTest</AssemblyName>
+    <RootNamespace>AtfGloveTest</RootNamespace>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\CustomAvatars\GloveMath.cs" Link="Shared\GloveMath.cs" />
+    <Compile Include="..\CustomAvatars\SpringMath.cs" Link="Shared\SpringMath.cs" />
+  </ItemGroup>
+
+</Project>

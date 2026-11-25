@@ -1,0 +1,86 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>CustomAvatars</AssemblyName>
+    <RootNamespace>CustomAvatars</RootNamespace>
+    <Version>0.8.1</Version>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <Target Name="CheckGameRefs" BeforeTargets="BeforeResolveReferences">
+    <Error Condition="!Exists('$(MelonNet6Dir)')"
+           Text="MelonLoader not found at '$(MelonNet6Dir)'. Set GameDir (see src/Directory.Build.props) or install MelonLoader into the game folder." />
+    <Error Condition="!Exists('$(Il2CppAssembliesDir)')"
+           Text="'$(Il2CppAssembliesDir)' is missing. Launch the game once with MelonLoader installed so it generates the interop assemblies, then rebuild." />
+  </Target>
+
+  <!--
+    Linked source, unchanged:
+    - the neutral avatar format, shared with the Unity exporter and the format test;
+    - the manifest reader of the Dungeons of Eternity mod (it needs only Newtonsoft.Json);
+    - AvatarProbe's Interop helpers.
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\shared\NeutralAvatarFormat.cs" Link="Shared\NeutralAvatarFormat.cs" />
+    <Compile Include="..\..\shared\AvatarManifest.cs" Link="Shared\AvatarManifest.cs" />
+    <Compile Include="..\AvatarProbe\Interop.cs" Link="Shared\Interop.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="MelonLoader">
+      <HintPath>$(MelonNet6Dir)\MelonLoader.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.Runtime">
+      <HintPath>$(MelonNet6Dir)\Il2CppInterop.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.Common">
+      <HintPath>$(MelonNet6Dir)\Il2CppInterop.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(MelonNet6Dir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(MelonNet6Dir)\Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Il2CppAssembly Include="$(Il2CppAssembliesDir)\*.dll" />
+  </ItemGroup>
+  <Target Name="AddIl2CppRefs" BeforeTargets="BeforeResolveReferences">
+    <ItemGroup>
+      <Reference Include="@(Il2CppAssembly->'%(Filename)')">
+        <HintPath>%(Il2CppAssembly.FullPath)</HintPath>
+        <Private>false</Private>
+      </Reference>
+    </ItemGroup>
+  </Target>
+
+  <!-- A Release build also refreshes release/CustomAvatars.dll, the copy handed to other players. -->
+  <Target Name="CopyToRelease" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' And '$(NoRelease)' != 'true'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildThisFileDirectory)..\..\release" Retries="0" ContinueOnError="WarnAndContinue" />
+    <Message Importance="high" Text="Copied $(TargetFileName) -> release\" />
+  </Target>
+
+  <Target Name="DeployToGame" AfterTargets="Build"
+          Condition="'$(NoDeploy)' != 'true' And Exists('$(GameModsDir)')">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameModsDir)"
+          Retries="0" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="CopiedFiles" ItemName="DeployedFiles" />
+    </Copy>
+    <Message Importance="high" Condition="'@(DeployedFiles)' != ''"
+             Text="Deployed $(TargetFileName) -> $(GameModsDir)" />
+    <Message Importance="high" Condition="'@(DeployedFiles)' == ''"
+             Text="NOT deployed: $(GameModsDir)\$(TargetFileName) is locked (game running?). Quit the game and rebuild." />
+  </Target>
+
+</Project>

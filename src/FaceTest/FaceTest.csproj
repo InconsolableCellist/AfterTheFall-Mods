@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test of the pure face tracking parts in src/CustomAvatars/Face/: the OSC parser, the face
+    state, the parameter-to-shape mapping, and the loopback socket of VrcftBridge (bound to
+    127.0.0.1 on a free port, sent to from the same machine). Runs without the game or Unity:
+    dotnet run -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>AtfFaceTest</AssemblyName>
+    <RootNamespace>AtfFaceTest</RootNamespace>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\CustomAvatars\Face\OscParser.cs" Link="Shared\OscParser.cs" />
+    <Compile Include="..\CustomAvatars\Face\FaceState.cs" Link="Shared\FaceState.cs" />
+    <Compile Include="..\CustomAvatars\Face\UEShapes.cs" Link="Shared\UEShapes.cs" />
+    <Compile Include="..\CustomAvatars\Face\FaceParams.cs" Link="Shared\FaceParams.cs" />
+    <Compile Include="..\CustomAvatars\Face\VrcftBridge.cs" Link="Shared\VrcftBridge.cs" />
+  </ItemGroup>
+
+</Project>

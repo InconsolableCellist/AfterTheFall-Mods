@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Round-trip test for the neutral avatar format (unity/AvatarExport/Editor/NeutralAvatarFormat.cs).
+    Runs on its own, without the game or Unity:  dotnet run -c Release
+    To read a real export instead, pass its path after a double dash: dotnet run -c Release, then the path.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>AtfAvatarFormatTest</AssemblyName>
+    <RootNamespace>AtfAvatarFormatTest</RootNamespace>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\shared\NeutralAvatarFormat.cs" Link="Shared\NeutralAvatarFormat.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,34 @@
+<Project>
+
+  <!--
+    Build settings for the After the Fall mods in this repo. The sister repo DoE-mod targets
+    Dungeons of Eternity.
+
+    GameDir resolution order (first non-empty wins):
+      1. -p:GameDir=... on the command line
+      2. the ATF_GAME_DIR environment variable
+      3. the default Steam path
+  -->
+
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">$(ATF_GAME_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">C:\games\Steam\steamapps\common\After The Fall</GameDir>
+
+    <MelonNet6Dir>$(GameDir)\MelonLoader\net6</MelonNet6Dir>
+    <Il2CppAssembliesDir>$(GameDir)\MelonLoader\Il2CppAssemblies</Il2CppAssembliesDir>
+    <GameModsDir>$(GameDir)\Mods</GameModsDir>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0649;CS0169;CS0108;CS0114</NoWarn>
+    <DebugType>portable</DebugType>
+    <Deterministic>true</Deterministic>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+</Project>
