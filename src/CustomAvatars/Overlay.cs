@@ -55,16 +55,38 @@ namespace CustomAvatars
             catch (Exception e) { ModLog.Fail("F2: choosing the next avatar", e); }
         }
 
+        private static readonly List<string> _shown = new List<string>();
+        private static readonly List<GUIContent> _contents = new List<GUIContent>();
+        private static GUIContent _empty;
+        private static float _nextLines = -1f;
+
+        /// <summary>
+        /// From OnGUI, which Unity calls at least twice per frame. The text is rebuilt twice a
+        /// second, and each line is drawn from a GUIContent made when its text changed: passing a
+        /// string to GUI.Label converts it to a new il2cpp string on every call.
+        /// </summary>
         public static void Draw()
         {
             if (!Settings.Current.Overlay) return;
-            var lines = Lines();
-            var rect = new Rect(Pad, Pad, Width, Pad * 2 + lines.Count * LineHeight);
-            GUI.Box(rect, "");
-            var y = rect.y + Pad;
-            foreach (var line in lines)
+            if (Clock.Now >= _nextLines || _nextLines < 0f)
             {
-                GUI.Label(new Rect(rect.x + Pad, y, Width - Pad * 2, LineHeight + 4), line);
+                _nextLines = Clock.Now + 0.5f;
+                var lines = Lines();
+                while (_contents.Count > lines.Count) { _contents.RemoveAt(_contents.Count - 1); _shown.RemoveAt(_shown.Count - 1); }
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    if (i < _shown.Count && _shown[i] == lines[i]) continue;
+                    if (i < _shown.Count) { _shown[i] = lines[i]; _contents[i] = new GUIContent(lines[i]); }
+                    else { _shown.Add(lines[i]); _contents.Add(new GUIContent(lines[i])); }
+                }
+            }
+            _empty ??= new GUIContent("");
+            var rect = new Rect(Pad, Pad, Width, Pad * 2 + _contents.Count * LineHeight);
+            GUI.Box(rect, _empty);
+            var y = rect.y + Pad;
+            for (var i = 0; i < _contents.Count; i++)
+            {
+                GUI.Label(new Rect(rect.x + Pad, y, Width - Pad * 2, LineHeight + 4), _contents[i]);
                 y += LineHeight;
             }
         }

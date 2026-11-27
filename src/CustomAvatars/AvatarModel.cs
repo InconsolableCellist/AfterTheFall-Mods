@@ -61,9 +61,9 @@ namespace CustomAvatars
                 }
                 var t = go.transform;
                 if (i > 0) t.SetParent(Nodes[n.Parent], false);
-                t.localPosition = new Vector3(n.Position[0], n.Position[1], n.Position[2]);
-                t.localRotation = new Quaternion(n.Rotation[0], n.Rotation[1], n.Rotation[2], n.Rotation[3]);
-                t.localScale = new Vector3(n.Scale[0], n.Scale[1], n.Scale[2]);
+                t.SetLPos(new Vector3(n.Position[0], n.Position[1], n.Position[2]));
+                t.SetLRot(new Quaternion(n.Rotation[0], n.Rotation[1], n.Rotation[2], n.Rotation[3]));
+                t.SetLScale(new Vector3(n.Scale[0], n.Scale[1], n.Scale[2]));
                 if (i > 0 && !n.Active) go.SetActive(false);
                 Nodes[i] = t;
                 Objects.Add(go);
@@ -186,7 +186,7 @@ namespace CustomAvatars
 
         public bool AnyVisible()
         {
-            for (var i = 0; i < Renderers.Count; i++) if (Interop.Alive(Renderers[i]) && Renderers[i].isVisible) return true;
+            for (var i = 0; i < Renderers.Count; i++) if (Interop.Alive(Renderers[i]) && Renderers[i].Visible()) return true;
             return false;
         }
 

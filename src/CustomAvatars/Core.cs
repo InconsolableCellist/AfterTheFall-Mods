@@ -4,7 +4,7 @@ using CustomAvatars;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Core), "CustomAvatars", "0.8.1", "Foxipso")]
+[assembly: MelonInfo(typeof(Core), "CustomAvatars", "0.9.1", "Foxipso")]
 [assembly: MelonGame("Vertigo Games", "AfterTheFall")]
 
 namespace CustomAvatars
@@ -28,7 +28,7 @@ namespace CustomAvatars
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.8.1";
+        public const string Version = "0.9.1";
         private const float ScanInterval = 1f;
 
         public static Core Instance { get; private set; }
@@ -104,8 +104,10 @@ namespace CustomAvatars
             if (_quitting) return;
             try
             {
-                var now = Time.realtimeSinceStartup;
-                Perf.EndFrame(now, Time.unscaledDeltaTime);
+                Clock.Tick();
+                var now = Clock.Now;
+                Perf.EndFrame(now, Clock.UnscaledDt);
+                Fast.Tick(now);
                 var t = Perf.Begin();
                 if (Settings.Poll(now)) OnSettingsChanged();
                 if (MaterialTable.Poll(now)) AvatarSource.Assets?.RebuildMaterials("materials.txt changed");
@@ -131,13 +133,15 @@ namespace CustomAvatars
                 Perf.End(Perf.Part.Scans, t);
 
                 t = Perf.Begin();
-                try { Gloves.Scan(now); }
+                // Your gloves matter only while your avatar is on (F3): off, nothing about them is read or decided.
+                try { if (Settings.Current.Enabled) Gloves.Scan(now); }
                 catch (Exception e) { ModLog.Fail("finding the local hands", e); }
                 Perf.End(Perf.Part.Hands, t);
 
                 if (now >= _nextScan)
                 {
                     _nextScan = now + ScanInterval;
+                    ApplyCallbackSetting();
                     t = Perf.Begin();
                     Bodies.Scan(CameraWatch.Main);
                     // After a rebuild (F7 or a held T-pose) nothing is built for a second, so the
@@ -147,7 +151,7 @@ namespace CustomAvatars
                     Bodies.CheckAll();
                     Perf.End(Perf.Part.Scans, t);
                     t = Perf.Begin();
-                    try { RemoteHands.Scan(); }
+                    try { if (Bodies.OthersWearing > 0) RemoteHands.Scan(); }
                     catch (Exception e) { ModLog.Fail("pairing the other bodies' hands", e); }
                     Perf.End(Perf.Part.Hands, t);
                     t = Perf.Begin();
@@ -199,7 +203,7 @@ namespace CustomAvatars
         {
             if (_quitting) return;
             var t = Perf.Begin();
-            try { Gloves.Update(); }
+            try { if (Settings.Current.Enabled) Gloves.Update(); }
             catch (Exception e) { ModLog.Fail("reading the gloves", e); }
             try { RemoteHands.Update(); }
             catch (Exception e) { ModLog.Fail("reading the other bodies' gloves", e); }
@@ -255,10 +259,10 @@ namespace CustomAvatars
         /// </summary>
         private void WatchTpose(float now)
         {
-            if (!Settings.Current.TposeRebind || !LocalRig.Ready || !Interop.Alive(LocalRig.LeftController) || !Interop.Alive(LocalRig.RightController)) { _tposeSince = -1f; return; }
-            var cam = LocalRig.Head.transform.position;
-            var l = LocalRig.LeftController.position;
-            var r = LocalRig.RightController.position;
+            if (!Settings.Current.TposeRebind || !Settings.Current.Enabled || !LocalRig.Ready || !Interop.Alive(LocalRig.LeftController) || !Interop.Alive(LocalRig.RightController)) { _tposeSince = -1f; return; }
+            var cam = LocalRig.Head.transform.Pos();
+            var l = LocalRig.LeftController.Pos();
+            var r = LocalRig.RightController.Pos();
             var height = cam.y - FirstPerson.LastFloor;
             var span = new Vector2(l.x - r.x, l.z - r.z).magnitude;
             var tpose = height > 0.8f && span > 0.8f * height &&
@@ -280,7 +284,7 @@ namespace CustomAvatars
             // Whether OnGUI runs at all: the count per second for the first ten seconds.
             try
             {
-                var now = Time.realtimeSinceStartup;
+                var now = Clock.Now;
                 if (_guiSince < 0f) _guiSince = now;
                 _guiCalls++;
                 if (_guiSeconds < 10 && now - _guiSince >= 1f)
@@ -319,9 +323,15 @@ namespace CustomAvatars
             Bodies.Sync();
         }
 
+        /// <summary>
+        /// The render callback (RenderPipelineManager.beginCameraRendering, once per camera per
+        /// frame) is only for the mirror evidence that picks your body when the game does not name
+        /// it. It is on only while your avatar is on and the game names no local body.
+        /// </summary>
         private static void ApplyCallbackSetting()
         {
-            if (Settings.Current.RenderCallback) CameraWatch.Subscribe();
+            var want = Settings.Current.RenderCallback && Settings.Current.Enabled && LocalRig.BodyHint == null;
+            if (want) CameraWatch.Subscribe();
             else CameraWatch.Unsubscribe();
         }
 
@@ -331,6 +341,7 @@ namespace CustomAvatars
 
         private void Shutdown(string why)
         {
+            Fast.OnQuit();
             if (_quitting) return;
             _quitting = true;
             try { CameraWatch.Unsubscribe(); } catch (Exception e) { ModLog.Fail("shutdown: unsubscribe", e); }

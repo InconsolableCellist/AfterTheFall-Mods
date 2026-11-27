@@ -289,7 +289,7 @@ namespace CustomAvatars.Face
             var state = _bridge?.State;
             var age = state?.SecondsSinceLastMessage ?? -1;
             var tracking = f.On && state != null && age >= 0 && age < f.StaleSeconds;
-            var dt = Time.deltaTime;
+            var dt = Clock.Dt;
 
             try
             {

@@ -83,7 +83,7 @@ namespace CustomAvatars
                 throw;
             }
             a.BuildLine = $"avatar #{a.Number} `{assets.Name}` built for body {owner.Label} in {sw.Elapsed.TotalMilliseconds:F1} ms: {a._model.Nodes.Length} objects, " +
-                          $"{a._model.Renderers.Count} renderers, layer {a.Layer} ({LayerMask.LayerToName(Math.Max(a.Layer, 0))}), body scale {owner.Tr.lossyScale.y:0.###}";
+                          $"{a._model.Renderers.Count} renderers, layer {a.Layer} ({LayerMask.LayerToName(Math.Max(a.Layer, 0))}), body scale {owner.Tr.Lossy().y:0.###}";
             ModLog.Headline($"{ModLog.Stamp} {a.BuildLine}");
             ModLog.Line($"  - {a.ScaleLine}");
             return a;
@@ -136,6 +136,7 @@ namespace CustomAvatars
         }
 
         private int _frame;
+        private bool _init, _initKnown;
         private bool _wasDetailed = true;
 
         /// <summary>
@@ -151,7 +152,7 @@ namespace CustomAvatars
         {
             if (Owner == Bodies.Local) { Detailed = true; DrawnNow = true; return; }
             var cam = CameraWatch.Main;
-            Distance = Interop.Alive(cam) && Interop.Alive(Owner.Tr) ? (cam.transform.position - Owner.Tr.position).magnitude : float.PositiveInfinity;
+            Distance = Interop.Alive(cam) && Interop.Alive(Owner.Tr) ? (cam.transform.Pos() - Owner.Tr.Pos()).magnitude : float.PositiveInfinity;
             DrawnNow = _model.AnyVisible();
             Detailed = DrawnNow && Distance <= Settings.Current.OthersDetailDistance;
         }
@@ -163,10 +164,18 @@ namespace CustomAvatars
 
             var body = Owner.Body;
             var show = false;
-            if (Interop.Alive(body) && Owner.Go.activeInHierarchy)
+            // IsAnimationInitialized is a game property (boxed through il2cpp_runtime_invoke): read
+            // every sixth frame while shown, every frame otherwise so the avatar appears at once.
+            if (Interop.Alive(body) && Owner.Go.ActiveInHierarchy())
             {
-                try { show = body.IsAnimationInitialized; } catch { show = false; }
+                if (!Shown || _frame % 6 == 0 || !_initKnown)
+                {
+                    try { _init = body.IsAnimationInitialized; } catch { _init = false; }
+                    _initKnown = true;
+                }
+                show = _init;
             }
+            else _initKnown = false;
 
             if (show != Shown)
             {
@@ -205,14 +214,14 @@ namespace CustomAvatars
             if (Settings.Current.SpringBones && _springs != null)
             {
                 var t0 = Perf.Begin();
-                _springs.Simulate(Time.deltaTime);
+                _springs.Simulate(Clock.Dt);
                 Perf.End(Perf.Part.Springs, t0);
             }
         }
 
         private void ApplyLayer()
         {
-            var target = Owner.Go.layer;
+            var target = Owner.Go.Layer();
             if (target == Layer) return;
             var previous = Layer;
             Layer = target;
@@ -234,7 +243,7 @@ namespace CustomAvatars
             var outline = Owner != Bodies.Local && WatchOutline(mr);
             if (setting && Shown && !(outline && Settings.Current.OthersOutline == OutlineMode.Game))
             {
-                var off = mr.forceRenderingOff;
+                var off = mr.ForceRenderingOff();
                 if (!_hidVanilla)
                 {
                     _originalForceRenderingOff = off;
@@ -265,22 +274,43 @@ namespace CustomAvatars
         /// it is downed far away, or forced). Read every third frame; each change is logged with the
         /// body's distance, since what triggered it is in game systems this mod does not read.
         /// </summary>
+        private static readonly Dictionary<IntPtr, string> ObscuredShaders = new Dictionary<IntPtr, string>();
+
         private bool WatchOutline(MeshRenderer mr)
         {
-            // Reading sharedMaterials allocates an array and the shader names; every 15th frame
-            // (a quarter of a second) is soon enough for an outline that follows the game's state.
+            // The body has one material; the outline swaps it (SwapMaterialOutlineStrategy). Its
+            // shader is read through sharedMaterial (no array) and named once per shader object: the
+            // 0.8.2 check read the material array and every shader's name four times a second.
             if (_outlineChecks++ % 15 != 0) return _outline;
             var now = false;
             string shader = "";
             try
             {
-                var mats = mr.sharedMaterials;
-                for (var i = 0; mats != null && i < mats.Length && !now; i++)
+                var m = mr.sharedMaterial;
+                var sh = Interop.Alive(m) ? m.shader : null;
+                if (Interop.Alive(sh))
                 {
-                    var m = mats[i];
-                    if (!Interop.Alive(m) || !Interop.Alive(m.shader)) continue;
-                    var name = m.shader.name;
-                    if (name.IndexOf("Obscured", StringComparison.OrdinalIgnoreCase) >= 0) { now = true; shader = name; }
+                    var key = sh.Pointer;
+                    if (!ObscuredShaders.TryGetValue(key, out var hit))
+                    {
+                        var name = sh.name;
+                        hit = name.IndexOf("Obscured", StringComparison.OrdinalIgnoreCase) >= 0 ? name : null;
+                        if (ObscuredShaders.Count > 64) ObscuredShaders.Clear();
+                        ObscuredShaders[key] = hit;
+                    }
+                    if (hit != null) { now = true; shader = hit; }
+                }
+                // Once a second the whole material array too, in case the outline is an added material.
+                if (!now && _outlineChecks % 120 == 1)
+                {
+                    var mats = mr.sharedMaterials;
+                    for (var i = 1; mats != null && i < mats.Length && !now; i++)
+                    {
+                        var mi = mats[i];
+                        if (!Interop.Alive(mi) || !Interop.Alive(mi.shader)) continue;
+                        var name = mi.shader.name;
+                        if (name.IndexOf("Obscured", StringComparison.OrdinalIgnoreCase) >= 0) { now = true; shader = name; }
+                    }
                 }
             }
             catch { return _outline; }
@@ -346,7 +376,7 @@ namespace CustomAvatars
                 $"gloves L {(RemoteHands.Hidden(pair.Left) ? "hidden" : "shown")} R {(RemoteHands.Hidden(pair.Right) ? "hidden" : "shown")}, " +
                 $"L {(pair.Left.PoseValid ? "live" : AvatarHands.Why(_hands?.Left, pair.Left))}, R {(pair.Right.PoseValid ? "live" : AvatarHands.Why(_hands?.Right, pair.Right))}";
             return $"other body {Owner.Label} (id {Owner.Id}) wears `{Assets.Name}`: {Bodies.Dist(Owner.Horizontal)} away, layer {Layer} ({LayerMask.LayerToName(Math.Max(Layer, 0))}), " +
-                   $"{(Shown ? "shown" : "hidden")}, game outline {(_outline ? "on" : "off")} ({OutlineChanges} changes), body scale {(Interop.Alive(Owner.Tr) ? Owner.Tr.lossyScale.y.ToString("0.###") : "- (body destroyed)")}; hand pair: {pair?.Line ?? "not looked for yet"}; {gloves}" +
+                   $"{(Shown ? "shown" : "hidden")}, game outline {(_outline ? "on" : "off")} ({OutlineChanges} changes), body scale {(Interop.Alive(Owner.Tr) ? Owner.Tr.Lossy().y.ToString("0.###") : "- (body destroyed)")}; hand pair: {pair?.Line ?? "not looked for yet"}; {gloves}" +
                    $"{(_hands != null && pair?.Left != null ? $"; fingers: {_hands.FingerLine}" : "")}";
         }
 

@@ -79,7 +79,7 @@ namespace CustomAvatars
         public string Build(AvatarModel model, AvatarManifest manifest)
         {
             _root = model.Nodes[0];
-            _rootScaleAtBuild = Mathf.Max(1e-6f, _root.lossyScale.y);
+            _rootScaleAtBuild = Mathf.Max(1e-6f, _root.Lossy().y);
             var dyn = manifest?.dynamics;
             var inChains = dyn?.chains?.Count ?? 0;
             var inColliders = dyn?.colliders?.Count ?? 0;
@@ -121,9 +121,9 @@ namespace CustomAvatars
                     bones.Add(t);
                 }
                 if (bones.Count < 1) { skippedChains.Add($"`{chain.Name}`: a bone path does not exist on this avatar"); continue; }
-                for (var i = 0; i < bones.Count - 1; i++) AddNode(chain, bones[i], bones[i + 1].position);
+                for (var i = 0; i < bones.Count - 1; i++) AddNode(chain, bones[i], bones[i + 1].Pos());
                 var endpoint = V(info.endpointPosition);
-                if (endpoint.sqrMagnitude > 1e-8f) AddNode(chain, bones[bones.Count - 1], bones[bones.Count - 1].TransformPoint(endpoint));
+                if (endpoint.sqrMagnitude > 1e-8f) AddNode(chain, bones[bones.Count - 1], bones[bones.Count - 1].TPoint(endpoint));
                 if (chain.Nodes.Count == 0) { skippedChains.Add($"`{chain.Name}`: no bone with a length"); continue; }
                 _chains.Add(chain);
             }
@@ -150,14 +150,14 @@ namespace CustomAvatars
 
         private void AddNode(Chain chain, Transform bone, Vector3 tipWorld)
         {
-            var length = Vector3.Distance(bone.position, tipWorld);
+            var length = Vector3.Distance(bone.Pos(), tipWorld);
             if (length < 1e-4f) return;
-            var scale = Mathf.Max(1e-6f, bone.lossyScale.x);
+            var scale = Mathf.Max(1e-6f, bone.Lossy().x);
             chain.Nodes.Add(new Node
             {
                 Bone = bone,
-                RestLocalRotation = bone.localRotation,
-                BoneAxis = bone.InverseTransformDirection(tipWorld - bone.position).normalized,
+                RestLocalRotation = bone.LRot(),
+                BoneAxis = bone.ITDir(tipWorld - bone.Pos()).normalized,
                 LengthPerScale = length / scale,
                 BuildScale = scale,
                 CurrentTip = tipWorld,
@@ -178,18 +178,18 @@ namespace CustomAvatars
         {
             if (_chains.Count == 0 || !Interop.Alive(_root)) return;
             _sw.Restart();
-            var rootPos = _root.position;
+            var rootPos = _root.Pos();
             if (_haveLast && (rootPos - _lastRoot).sqrMagnitude > 1f) Reset();
             _lastRoot = rootPos;
             _haveLast = true;
-            var forceScale = _root.lossyScale.y / _rootScaleAtBuild;
+            var forceScale = _root.Lossy().y / _rootScaleAtBuild;
             var tuning = SpringMath.Tuning.Default;
             _skippedNow = 0;
             foreach (var chain in _chains)
             {
                 // A chain whose first bone is scaled away (the hidden head) is not simulated.
                 var first = chain.Nodes[0].Bone;
-                var hidden = !Interop.Alive(first) || first.lossyScale.x < 0.01f * chain.Nodes[0].BuildScale * forceScale;
+                var hidden = !Interop.Alive(first) || first.Lossy().x < 0.01f * chain.Nodes[0].BuildScale * forceScale;
                 if (hidden) { if (!chain.Skipped) chain.Skipped = true; _skippedNow++; continue; }
                 if (chain.Skipped) { chain.Skipped = false; ResetChain(chain); }
                 foreach (var node in chain.Nodes)
@@ -205,11 +205,11 @@ namespace CustomAvatars
         private void StepNode(Chain chain, Node node, float dt, float forceScale, SpringMath.Tuning tuning)
         {
             var bone = node.Bone;
-            var parentRotation = Interop.Alive(bone.parent) ? bone.parent.rotation : Quaternion.identity;
+            var parentRotation = Interop.Alive(bone.parent) ? bone.parent.Rot() : Quaternion.identity;
             var restDir = parentRotation * node.RestLocalRotation * node.BoneAxis;
-            var length = node.LengthPerScale * Mathf.Max(1e-6f, bone.lossyScale.x);
+            var length = node.LengthPerScale * Mathf.Max(1e-6f, bone.Lossy().x);
             var isAngle = chain.LimitType.Equals("Angle", StringComparison.OrdinalIgnoreCase);
-            var origin = bone.position;
+            var origin = bone.Pos();
             var next = Glove.ToUnity(SpringMath.Step(Glove.ToV3(origin), Glove.ToV3(restDir), length, Glove.ToV3(node.CurrentTip), Glove.ToV3(node.PreviousTip), dt,
                                                      chain.Stiffness01, chain.Spring01, chain.Gravity01, chain.Immobile01, forceScale,
                                                      isAngle ? Mathf.Max(0f, chain.MaxAngleX) : -1f, tuning));
@@ -220,7 +220,7 @@ namespace CustomAvatars
             node.CurrentTip = next;
             var to = next - origin;
             if (to.sqrMagnitude < 1e-10f) return;
-            bone.rotation = Quaternion.FromToRotation(restDir, to) * parentRotation * node.RestLocalRotation;
+            bone.SetRot(Quaternion.FromToRotation(restDir, to) * parentRotation * node.RestLocalRotation);
         }
 
         /// <summary>Hinge and Polar, as in the other mod (Angle is in SpringMath).</summary>
@@ -260,8 +260,8 @@ namespace CustomAvatars
             foreach (var col in _colliders)
             {
                 if (!Interop.Alive(col.Transform)) continue;
-                var center = col.Transform.TransformPoint(col.Offset);
-                var s = col.Transform.lossyScale;
+                var center = col.Transform.TPoint(col.Offset);
+                var s = col.Transform.Lossy();
                 var radius = col.Radius * Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
                 var delta = tip - center;
                 var distance = delta.magnitude;
@@ -285,9 +285,9 @@ namespace CustomAvatars
                 if (!Interop.Alive(node.Bone)) continue;
                 try
                 {
-                    var parentRotation = Interop.Alive(node.Bone.parent) ? node.Bone.parent.rotation : Quaternion.identity;
-                    var length = node.LengthPerScale * Mathf.Max(1e-6f, node.Bone.lossyScale.x);
-                    node.CurrentTip = node.PreviousTip = node.Bone.position + parentRotation * node.RestLocalRotation * node.BoneAxis * length;
+                    var parentRotation = Interop.Alive(node.Bone.parent) ? node.Bone.parent.Rot() : Quaternion.identity;
+                    var length = node.LengthPerScale * Mathf.Max(1e-6f, node.Bone.Lossy().x);
+                    node.CurrentTip = node.PreviousTip = node.Bone.Pos() + parentRotation * node.RestLocalRotation * node.BoneAxis * length;
                 }
                 catch { }
             }

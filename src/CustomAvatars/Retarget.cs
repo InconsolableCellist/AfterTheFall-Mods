@@ -144,7 +144,7 @@ namespace CustomAvatars
                         $"avatar hips {(aHips != null ? "found" : "MISSING")}, head {(aHead != null ? "found" : "MISSING")})");
                 return null;
             }
-            var rt = new Retarget(body, bodyTr, root, storedRootScale, GP(gHead).y, GP(gHips).y, aHead.position.y, aHips.position.y);
+            var rt = new Retarget(body, bodyTr, root, storedRootScale, GP(gHead).y, GP(gHips).y, aHead.Pos().y, aHips.Pos().y);
 
             // The feet at rest on each rig, to show whether both stand on their origin.
             var feet = new List<string>();
@@ -152,7 +152,7 @@ namespace CustomAvatars
             {
                 var gf = G(foot);
                 var af = A(foot);
-                feet.Add($"{foot} game y {(gf >= 0 ? GP(gf).y.ToString("0.###") : "-")}, avatar y {(af != null ? af.position.y.ToString("0.###") : "-")}");
+                feet.Add($"{foot} game y {(gf >= 0 ? GP(gf).y.ToString("0.###") : "-")}, avatar y {(af != null ? af.Pos().y.ToString("0.###") : "-")}");
             }
             log.Add($"rest heights (model space, metres): game head {rt._gameHead:0.###}, hips {rt._gameHips:0.###}; avatar head {rt._avatarHead:0.###}, hips {rt._avatarHips:0.###} " +
                     $"(with its stored root scale {storedRootScale.y:0.####}); {string.Join("; ", feet)}");
@@ -169,13 +169,13 @@ namespace CustomAvatars
                 game = avatar = Vector3.zero;
                 if (!Both(l) || !Both(r)) return false;
                 game = GP(G(r)) - GP(G(l));
-                avatar = A(r).position - A(l).position;
+                avatar = A(r).Pos() - A(l).Pos();
                 return game.sqrMagnitude > 1e-8f && avatar.sqrMagnitude > 1e-8f;
             }
             var hipLine = Line("LeftUpperLeg", "RightUpperLeg", out var gHipLine, out var aHipLine);
             var shoulderLine = Line("LeftUpperArm", "RightUpperArm", out var gShoulderLine, out var aShoulderLine);
             var gUp = GP(gHead) - GP(gHips);
-            var aUp = aHead.position - aHips.position;
+            var aUp = aHead.Pos() - aHips.Pos();
             if (hipLine || shoulderLine)
             {
                 var gRight = hipLine ? gHipLine : gShoulderLine;
@@ -214,7 +214,7 @@ namespace CustomAvatars
                     if (!Both(next)) continue;
                     gChild = G(next); aChild = A(next);
                     gDir = GP(gChild) - GP(gi);
-                    aDir = aChild.position - at.position;
+                    aDir = aChild.Pos() - at.Pos();
                     how = $"toward {next}";
                     break;
                 }
@@ -226,7 +226,7 @@ namespace CustomAvatars
                     {
                         gChild = toe; aChild = aToe;
                         gDir = GP(toe) - GP(gi);
-                        aDir = aToe.position - at.position;
+                        aDir = aToe.Pos() - at.Pos();
                         how = $"toward the toes (game {table.Names[toe]}, avatar `{aToe.name}`)";
                     }
                 }
@@ -236,7 +236,7 @@ namespace CustomAvatars
                     {
                         if (!Both(prev)) continue;
                         gDir = GP(gi) - GP(G(prev));
-                        aDir = at.position - A(prev).position;
+                        aDir = at.Pos() - A(prev).Pos();
                         how = $"along {prev} to it";
                         break;
                     }
@@ -272,7 +272,7 @@ namespace CustomAvatars
                             if (Both(shin) && aChild != null)
                             {
                                 gSecond = GP(G(shin)) - GP(gi);
-                                aSecond = A(shin).position - at.position;
+                                aSecond = A(shin).Pos() - at.Pos();
                                 secondName = "shin";
                             }
                             break;
@@ -306,7 +306,7 @@ namespace CustomAvatars
                     Avatar = at,
                     Depth = Depth(at, root),
                     GameRestInverse = Quaternion.Inverse(gameRest),
-                    K = Quaternion.Inverse(gameRest) * align * f * at.rotation,
+                    K = Quaternion.Inverse(gameRest) * align * f * at.Rot(),
                     GameRestDir = gDir,
                     GameChild = gChild,
                     AvatarChild = aChild,
@@ -324,7 +324,7 @@ namespace CustomAvatars
                 var lower = rt.Find(side + "LowerArm");
                 var hand = rt.Find(side + "Hand");
                 if (lower == null || hand == null) continue;
-                var axis = Quaternion.Inverse(lower.Avatar.rotation) * (hand.Avatar.position - lower.Avatar.position);
+                var axis = Quaternion.Inverse(lower.Avatar.Rot()) * (hand.Avatar.Pos() - lower.Avatar.Pos());
                 if (axis.sqrMagnitude < 1e-10f) continue;
                 lower.TwistFrom = hand;
                 lower.TwistAxis = axis.normalized;
@@ -355,9 +355,9 @@ namespace CustomAvatars
         /// <summary>Per frame, from OnLateUpdate.</summary>
         public void Drive()
         {
-            var bodyPos = _bodyTr.position;
-            var bodyRot = _bodyTr.rotation;
-            var bodyScale = _bodyTr.lossyScale.y;
+            var bodyPos = _bodyTr.Pos();
+            var bodyRot = _bodyTr.Rot();
+            var bodyScale = _bodyTr.Lossy().y;
             if (Mathf.Abs(bodyScale - _appliedBodyScale) > 1e-4f) ApplyScale(bodyScale);
 
             _root.SetPositionAndRotation(bodyPos, bodyRot * _f);
@@ -367,7 +367,7 @@ namespace CustomAvatars
                 var b = _bones[i];
                 _body.GetBonePosition(b.Game, out b.P, out b.R);
             }
-            _hips.Avatar.position = bodyPos + (_hips.P - bodyPos) * _hipsFactor;
+            _hips.Avatar.SetPos(bodyPos + (_hips.P - bodyPos) * _hipsFactor);
             var share = Settings.Current.ForearmTwist;
             for (var i = 0; i < _bones.Count; i++)
             {
@@ -379,7 +379,7 @@ namespace CustomAvatars
                     var twist = TwistAbout(Quaternion.Inverse(rot) * hand, b.TwistAxis);
                     rot *= Quaternion.Slerp(Quaternion.identity, twist, share);
                 }
-                b.Avatar.rotation = rot;
+                b.Avatar.SetRot(rot);
             }
         }
 
@@ -399,9 +399,9 @@ namespace CustomAvatars
             _appliedBodyScale = bodyScale;
             var target = _gameHead * bodyScale;
             _multiplier = _avatarHead > 1e-4f ? target / _avatarHead * Settings.Current.Scale : Settings.Current.Scale;
-            _root.localScale = _storedRootScale * _multiplier;
+            _root.SetLScale(_storedRootScale * _multiplier);
             _hipsFactor = _gameHips > 1e-4f ? _avatarHips * _multiplier / (_gameHips * bodyScale) : 1f;
-            ScaleLine = $"avatar root scale {_root.localScale.y:0.####} = stored root scale {_storedRootScale.y:0.####} x {_multiplier:0.####}; " +
+            ScaleLine = $"avatar root scale {_root.LScale().y:0.####} = stored root scale {_storedRootScale.y:0.####} x {_multiplier:0.####}; " +
                         $"{_multiplier:0.####} = game head height {_gameHead:0.###} m x body scale {bodyScale:0.###} / avatar head height {_avatarHead:0.###} x setting scale {ModSettings.F(Settings.Current.Scale)}; " +
                         $"hips offset factor {_hipsFactor:0.###} = avatar hips {_avatarHips * _multiplier:0.###} m / game hips {_gameHips * bodyScale:0.###} m";
             if (_scaleLines++ < (Settings.Current.LogVerbose ? 20 : 4))
@@ -433,11 +433,11 @@ namespace CustomAvatars
                 var l = Find(Limbs[k].Lower);
                 var e = Find(Limbs[k].End);
                 if (u == null || l == null || e == null) { _before[k] = _after[k] = float.NaN; continue; }
-                _before[k] = (e.Avatar.position - e.P).magnitude;
-                var endRotation = e.Avatar.rotation;
+                _before[k] = (e.Avatar.Pos() - e.P).magnitude;
+                var endRotation = e.Avatar.Rot();
                 TwoBone.Solve(u.Avatar, l.Avatar, e.Avatar, e.P, l.P - u.P);
-                e.Avatar.rotation = endRotation;
-                _after[k] = (e.Avatar.position - e.P).magnitude;
+                e.Avatar.SetRot(endRotation);
+                _after[k] = (e.Avatar.Pos() - e.P).magnitude;
                 if (_before[k] > WorstCorrectionBefore) WorstCorrectionBefore = _before[k];
                 if (_after[k] > WorstCorrectionAfter) WorstCorrectionAfter = _after[k];
             }
@@ -462,7 +462,7 @@ namespace CustomAvatars
             {
                 var b = Find(name);
                 if (b == null) { sb.Append($"{name} -; "); continue; }
-                var miss = (b.Avatar.position - b.P).magnitude;
+                var miss = (b.Avatar.Pos() - b.P).magnitude;
                 if (name != "Head" && miss > worstMiss) worstMiss = miss;
                 sb.Append($"{name} {miss:0.000} m; ");
             }
@@ -475,7 +475,7 @@ namespace CustomAvatars
                 if (child != null) childPos = child.P;
                 else _body.GetBonePosition(b.GameChild, out childPos, out _);
                 var gameDir = childPos - b.P;
-                var avatarDir = b.AvatarChild.position - b.Avatar.position;
+                var avatarDir = b.AvatarChild.Pos() - b.Avatar.Pos();
                 if (gameDir.sqrMagnitude < 1e-10f || avatarDir.sqrMagnitude < 1e-10f) continue;
                 var d = Vector3.Angle(gameDir, avatarDir);
                 if (d > worstDir) { worstDir = d; worstDirBone = b.Humanoid; }

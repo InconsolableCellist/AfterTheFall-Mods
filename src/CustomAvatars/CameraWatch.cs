@@ -44,14 +44,14 @@ namespace CustomAvatars
         /// <summary>Every layer a mirror camera or a MirrorBehaviour has drawn this session.</summary>
         public static int MirrorMask => _mirrorMask;
 
-        public static bool MirrorRenderedRecently => Time.realtimeSinceStartup - LastMirrorRender < 1.5f;
+        public static bool MirrorRenderedRecently => Clock.Now - LastMirrorRender < 1.5f;
 
         public static string CallbackState { get; private set; } = "not subscribed";
         public static bool CallbackActive { get; private set; }
         private static Il2CppSystem.Action<ScriptableRenderContext, Camera> _callback;
         private static long _calls;
 
-        public static void OnScene() => _nextRefresh = 0f;
+        public static void OnScene() { _nextRefresh = 0f; Scans.Trigger("mirrors", "a scene was initialised"); }
 
         /// <summary>Every two seconds: find the main camera, the mirror cameras and the mirrors.</summary>
         public static void Refresh(float now)
@@ -67,11 +67,19 @@ namespace CustomAvatars
                 {
                     _mainId = id;
                     ModLog.Line($"- {ModLog.Stamp} main camera is `{Interop.ScenePath(main.transform)}`");
+                    Scans.Trigger("mirrors", "the main camera changed");
                 }
                 Main = main;
             }
             else Main = null;
 
+            if (Interop.Alive(Main)) Observe(Main, "Update");
+            for (var i = 0; i < MirrorCameras.Count; i++) if (Interop.Alive(MirrorCameras[i])) Observe(MirrorCameras[i], "Update");
+            // The two scene-wide searches for the mirror cameras and the mirrors: only after a scene
+            // was initialised or the main camera changed, with back-off while there is no mirror,
+            // giving up after about a minute (a mission has none). 0.8.2 ran them every 2 s.
+            if (!Scans.Due("mirrors", out var why)) return;
+            var t0 = Scans.Start();
             MirrorCameras.Clear();
             var cams = Resources.FindObjectsOfTypeAll<Camera>();
             for (var i = 0; cams != null && i < cams.Length; i++)
@@ -97,9 +105,7 @@ namespace CustomAvatars
                 MirrorMasks[id] = mask;
                 ModLog.Line($"- {ModLog.Stamp} MirrorBehaviour `{Interop.ScenePath(m.transform)}`: layerMask {MaskText(mask)}");
             }
-
-            if (Interop.Alive(Main)) Observe(Main, "Update");
-            for (var i = 0; i < MirrorCameras.Count; i++) if (Interop.Alive(MirrorCameras[i])) Observe(MirrorCameras[i], "Update");
+            Scans.Done("mirrors", why, t0, (cams?.Length ?? 0) + (mirrors?.Length ?? 0), MirrorCameras.Count > 0, MirrorCameras.Count > 0 ? $"{MirrorCameras.Count} mirror cameras" : "no mirror camera");
         }
 
         private static Record Get(Camera cam, int id)
@@ -148,7 +154,7 @@ namespace CustomAvatars
 
         public static string MirrorState()
         {
-            var since = Time.realtimeSinceStartup - LastMirrorRender;
+            var since = Clock.Now - LastMirrorRender;
             return $"a mirror camera rendered {(LastMirrorRender < 0f ? "never" : since < 1.5f ? "within the last second" : $"{since:0} s ago")}" +
                    $"{(CallbackActive ? "" : " (render callback off, so not measured)")}";
         }
@@ -200,7 +206,7 @@ namespace CustomAvatars
                 }
                 if (rec.IsMirror)
                 {
-                    LastMirrorRender = Time.realtimeSinceStartup;
+                    LastMirrorRender = Clock.Now;
                     Observe(cam, "render");
                 }
                 else if (id == _mainId) Observe(cam, "render");

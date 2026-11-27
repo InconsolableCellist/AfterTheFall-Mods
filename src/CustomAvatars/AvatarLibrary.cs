@@ -39,7 +39,7 @@ namespace CustomAvatars
         /// <summary>The avatar files in the Avatars folder, by name, without the extension (re-listed every 10 s).</summary>
         public static List<string> Files()
         {
-            var now = UnityEngine.Time.realtimeSinceStartup;
+            var now = Clock.Now;
             if (now - _filesAt < 10f) return _files;
             _filesAt = now;
             try
@@ -67,7 +67,7 @@ namespace CustomAvatars
                 why = AvatarSource.Assets == null ? "the worn avatar is still loading" : "";
                 return AvatarSource.Assets;
             }
-            var now = UnityEngine.Time.realtimeSinceStartup;
+            var now = Clock.Now;
             if (Entries.TryGetValue(name, out var e))
             {
                 e.LastWanted = now;

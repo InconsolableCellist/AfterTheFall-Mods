@@ -128,6 +128,23 @@ Each claim is tagged:
 - **inferred**: follows from known facts, but a method body or runtime state was not fully read.
 - **needs test**: only a run in the game can settle it.
 
+## Extension packets for other mods (CustomAvatars 0.9.1)
+
+Another mod may send small packets through this sync instead of building a carrier of its own
+(StayPutVR does, for biting). The packet type is `Extension` (value 24): a channel byte, the
+handshake nonce of the target player (0 for everyone) and up to 64 bytes of data. Everything in
+sections 2 and 6 holds unchanged, because the packet goes through the same send point:
+
+- the gate (`NetGate.Allows`): nothing in the hub, nothing before every other player in the
+  session completed the handshake, so a player without CustomAvatars never receives one;
+- the hard limits (`NetLimits`, 4 a second for the type) and, before those, the extension's own
+  refusal above 3 a second, so another mod cannot stop the session by sending too much;
+- delivery only from players who completed the handshake, and only when the nonce is ours or 0.
+
+The carrier has no targeted send (section 2.2), so "to one player" is a broadcast that names the
+player by nonce; the others drop it. 0.9.0 and older drop the unknown type in `NetProtocol.Peek`
+and count it (the first 40 drops of a run are logged as `drop:` lines, the rest only counted).
+
 ## 1. Short answer
 
 Use the game's own Vertigo message layer (option a). Every client sends one broadcast message with

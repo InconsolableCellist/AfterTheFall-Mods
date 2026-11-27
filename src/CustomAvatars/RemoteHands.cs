@@ -63,7 +63,7 @@ namespace CustomAvatars
             var bodies = new List<TrackedBody>();
             foreach (var t in Bodies.List)
                 if (t != Bodies.Local && t.Avatar != null && t.Active && t.Initialized && t.LeftHandIndex >= 0 && t.RightHandIndex >= 0) bodies.Add(t);
-            var pairs = Gloves.OtherPairs();
+            var pairs = PeerPairs();
 
             // Assignments go only when the body left the scene or its hands were destroyed.
             Scratch.Clear();
@@ -86,7 +86,7 @@ namespace CustomAvatars
                 foreach (var p in pairs)
                 {
                     float d;
-                    try { d = 0.5f * ((p.left.transform.position - lh).magnitude + (p.right.transform.position - rh).magnitude); }
+                    try { d = 0.5f * ((p.left.transform.Pos() - lh).magnitude + (p.right.transform.Pos() - rh).magnitude); }
                     catch { continue; }
                     var key = (b.Id, p.id);
                     Smooth[key] = Smooth.TryGetValue(key, out var old) ? 0.5f * old + 0.5f * d : d;
@@ -152,6 +152,25 @@ namespace CustomAvatars
             }
         }
 
+        /// <summary>
+        /// The hand pairs of the other players, from the host side (each pawn's body references
+        /// name its two hand objects). 0.8.2 took them from a scene-wide search every second.
+        /// </summary>
+        private static List<(int id, Transform root, string name, GpuSkinnedPosableHandBehaviour left, GpuSkinnedPosableHandBehaviour right)> PeerPairs()
+        {
+            var list = new List<(int, Transform, string, GpuSkinnedPosableHandBehaviour, GpuSkinnedPosableHandBehaviour)>();
+            foreach (var kv in Net.NetSync.PeerHands)
+            {
+                var l = Gloves.Posable(kv.Value.left);
+                var r = Gloves.Posable(kv.Value.right);
+                if (l == null || r == null) continue;
+                Transform root = null;
+                try { root = l.transform.root; } catch { }
+                list.Add((kv.Key, root, $"player {Net.NetSync.Short(kv.Key)}", l, r));
+            }
+            return list;
+        }
+
         private static void PruneCache()
         {
             if (Cache.Count == 0) return;
@@ -211,8 +230,8 @@ namespace CustomAvatars
         public static void Update()
         {
             GloveRenderPatch.Others.Clear();
-            if (ByBody.Count == 0) return;
-            var now = Time.realtimeSinceStartup;
+            if (ByBody.Count == 0 || Bodies.OthersWearing == 0) return;
+            var now = Clock.Now;
             FrameLog.Clear();
             var hide = Settings.Current.GloveHiding == GloveHide.Patch && GloveRenderPatch.Installed;
             foreach (var a in ByBody.Values)

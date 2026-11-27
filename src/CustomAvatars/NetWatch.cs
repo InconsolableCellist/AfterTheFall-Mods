@@ -34,6 +34,8 @@ namespace CustomAvatars
 
         public static void OnScene(string scene)
         {
+            FindCache.Clear();
+            FindMissAt.Clear();
             _next = 0f;
             ModLog.Line($"- {ModLog.Stamp} Net: scene `{scene}`: {Read(out _)}");
         }
@@ -49,7 +51,9 @@ namespace CustomAvatars
                 ModLog.Section($"{ModLog.Stamp} Net (NetWatch reads only; what the mod sends is in the `Net sync` lines)");
                 ModLog.Line("Lines starting `Net` give the live transport, the Photon client's state, the hub connection, the party, and every 10 s the game's Photon traffic. Room names and ids are short hashes. See docs/NETWORK.md.");
             }
-            _next = now + 1f;
+            // Every 5 s (was every second): a read-only diagnostic that walks the Photon client and
+            // the party with a few dozen boxed interop reads and builds a long line each time.
+            _next = now + 5f;
             string line;
             try { line = Read(out var key); if (key != _lastKey) { _lastKey = key; Change(line); } }
             catch (Exception e) { ModLog.Fail("Net: reading the network state", e); return; }
@@ -76,21 +80,42 @@ namespace CustomAvatars
             return "#" + BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(s)), 0, 4).Replace("-", "").ToLowerInvariant();
         }
 
+        private static readonly Dictionary<(IntPtr, Type), Il2CppObjectBase> FindCache = new Dictionary<(IntPtr, Type), Il2CppObjectBase>();
+        private static readonly Dictionary<(IntPtr, Type), float> FindMissAt = new Dictionary<(IntPtr, Type), float>();
+
+        /// <summary>
+        /// A game system of the game instance, found once by walking its list and then cached per
+        /// game instance: each walk wrapped every system (about two hundred) and the mod walked the
+        /// list several times a second in 0.8.2.
+        /// </summary>
         internal static T Find<T>(GameInstance game) where T : Il2CppObjectBase
         {
+            if (game == null) return null;
+            var key = (game.Pointer, typeof(T));
+            if (FindCache.TryGetValue(key, out var cached))
+            {
+                if (cached is T hit && hit.Pointer != IntPtr.Zero) return hit;
+                if (cached == null && FindMissAt.TryGetValue(key, out var at) && UnityEngine.Time.realtimeSinceStartup - at < 5f) return null;
+            }
+            T found = null;
             var systems = game.systems;
             if (systems == null) return null;
-            for (var i = 0; i < systems.Count; i++)
+            for (var i = 0; i < systems.Count && found == null; i++)
             {
                 try
                 {
                     var sys = systems[i]?.System;
                     var cast = sys?.TryCast<T>();
-                    if (cast != null) return cast;
+                    if (cast != null) found = cast;
                 }
                 catch { }
             }
-            return null;
+            // A miss is remembered for 5 s (a system can appear after the game instance), a hit until
+            // its object dies or the next scene (OnScene clears the cache).
+            FindCache[key] = found;
+            if (found == null) FindMissAt[key] = UnityEngine.Time.realtimeSinceStartup;
+            if (FindCache.Count > 64) { FindCache.Clear(); FindMissAt.Clear(); }
+            return found;
         }
 
         private static Il2CppPhoton.Realtime.LoadBalancingClient _client;

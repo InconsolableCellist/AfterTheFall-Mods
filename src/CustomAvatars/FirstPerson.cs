@@ -54,8 +54,8 @@ namespace CustomAvatars
             var assets = AvatarSource.Assets;
             if (Model != null && !Model.Alive) Remove("its objects were destroyed by the game (scene unload?); it is rebuilt");
             if (Model != null && (assets == null || Model.Assets != assets)) Remove(assets == null ? "the avatar file is unloaded" : "another avatar file was loaded");
-            var wanted = Settings.Current.FirstPerson && Settings.Current.Enabled;
-            if (Model != null && !wanted) Remove(Settings.Current.Enabled ? "first_person = off" : "your avatar is off (F3)");
+            var wanted = Settings.Current.Enabled;
+            if (Model != null && !wanted) Remove("your avatar is off (F3)");
             if (Model != null || Failed || !mayBuild || assets == null || !wanted) return;
             if (!LocalRig.Ready || !Gloves.Ready) { StateLine = !LocalRig.Ready ? "waiting for the head camera" : "waiting for the local hands"; return; }
             try { Create(assets); }
@@ -90,7 +90,7 @@ namespace CustomAvatars
                 return;
             }
             var head = model.Bone("Head");
-            _avatarHead = head != null ? Math.Max(1e-3f, head.position.y) : 1f;
+            _avatarHead = head != null ? Math.Max(1e-3f, head.Pos().y) : 1f;
             var hands = AvatarHands.Build(model, "first-person", false);
             var springs = new SpringBones();
             log.Add($"spring bones: {springs.Build(model, assets.Manifest)}");
@@ -166,22 +166,22 @@ namespace CustomAvatars
             }
             if (!show) { Hider.Apply(false, false); return; }
 
-            if (Time.frameCount % 60 == 0) ChooseLayer();
+            if (Clock.Frame % 60 == 0) ChooseLayer();
             Model.RefreshMaterials();
             var cam = LocalRig.Head.transform;
             _floor = Floor();
-            _multiplier = Multiplier(cam.position.y - _floor);
+            _multiplier = Multiplier(cam.Pos().y - _floor);
 
             var l = Target(true, out _usableLeft);
             var r = Target(false, out _usableRight);
-            _solver.Solve(cam.position, cam.rotation, _floor, _multiplier, Time.deltaTime, l, r);
+            _solver.Solve(cam.Pos(), cam.Rot(), _floor, _multiplier, Clock.Dt, l, r);
             if (_hands.Usable(_hands.Left, Gloves.Left)) _hands.ApplyFingers(_hands.Left, Gloves.Left, Gloves.Left.Frame);
             if (_hands.Usable(_hands.Right, Gloves.Right)) _hands.ApplyFingers(_hands.Right, Gloves.Right, Gloves.Right.Frame);
             _meshes?.Update(Settings.Current.FirstPersonBody, Settings.Current.FpKeepWeight, Settings.Current.BuildBudgetMs);
             _solver.ApplyBodyMode(_meshes != null && _meshes.ReadyFor(Settings.Current.FirstPersonBody));
             // Last, once the pose is final: chains under the hidden head are skipped.
-            if (Settings.Current.SpringBones) _springs?.Simulate(Time.deltaTime);
-            if (Time.frameCount % 45 == 0)
+            if (Settings.Current.SpringBones) _springs?.Simulate(Clock.Dt);
+            if (Clock.Frame % 45 == 0)
             {
                 // Right after posing; the once-a-second line measures again, so a finger pose
                 // that something overwrites between frames shows as a difference.
@@ -222,16 +222,16 @@ namespace CustomAvatars
             // the glove shows again until the target is sane (see Implausible).
             var e = _episodes[left ? 0 : 1];
             var bad = Implausible(left, g, arm, pos, out var why);
-            var dt = Mathf.Clamp(Time.deltaTime, 0f, 0.1f);
+            var dt = Mathf.Clamp(Clock.Dt, 0f, 0.1f);
             if (bad) { e.BadFor += dt; e.GoodFor = 0f; } else { e.GoodFor += dt; e.BadFor = 0f; }
-            if (!e.Active && e.BadFor > 0.2f) { e.Active = true; e.Since = Time.realtimeSinceStartup; Episode(left, g, true, why); }
-            else if (e.Active && e.GoodFor > 0.5f) { e.Active = false; Episode(left, g, false, $"sane again after {Time.realtimeSinceStartup - e.Since:0.0} s"); }
+            if (!e.Active && e.BadFor > 0.2f) { e.Active = true; e.Since = Clock.Now; Episode(left, g, true, why); }
+            else if (e.Active && e.GoodFor > 0.5f) { e.Active = false; Episode(left, g, false, $"sane again after {Clock.Now - e.Since:0.0} s"); }
             e.Blend = Mathf.MoveTowards(e.Blend, e.Active ? 1f : 0f, dt / 0.3f);
             if (e.Blend > 0f && arm != null && Interop.Alive(arm.Upper))
             {
                 var outward = left ? -_solver.BodyRight : _solver.BodyRight;
-                var length = arm.LastNatural > 0.05f ? arm.LastNatural : 0.6f * Model.Nodes[0].lossyScale.y;
-                var side = arm.Upper.position + Vector3.down * (0.92f * length) + outward * (0.12f * length) + _solver.BodyForward * (0.08f * length);
+                var length = arm.LastNatural > 0.05f ? arm.LastNatural : 0.6f * Model.Nodes[0].Lossy().y;
+                var side = arm.Upper.Pos() + Vector3.down * (0.92f * length) + outward * (0.12f * length) + _solver.BodyForward * (0.08f * length);
                 pos = Vector3.Lerp(pos, side, e.Blend);
                 if (e.Active)
                 {
@@ -265,10 +265,10 @@ namespace CustomAvatars
             why = "";
             var e = _episodes[left ? 0 : 1];
             var ctrl = left ? LocalRig.LeftController : LocalRig.RightController;
-            var now = Time.realtimeSinceStartup;
+            var now = Clock.Now;
             if (g == null || !Interop.Alive(ctrl)) return false;
-            if (g.LastMoveChange != e.SeenMove) { e.SeenMove = g.LastMoveChange; e.CtrlAtMove = ctrl.position; }
-            var ctrlMoved = (ctrl.position - e.CtrlAtMove).magnitude;
+            if (g.LastMoveChange != e.SeenMove) { e.SeenMove = g.LastMoveChange; e.CtrlAtMove = ctrl.Pos(); }
+            var ctrlMoved = (ctrl.Pos() - e.CtrlAtMove).magnitude;
             if (g.LastMoveChange >= 0f && now - g.LastMoveChange > 0.5f && ctrlMoved > 0.05f)
             {
                 why = $"the hand object has not moved for {now - g.LastMoveChange:0.0} s while the controller moved {ctrlMoved:0.00} m";
@@ -276,7 +276,7 @@ namespace CustomAvatars
             }
             if (arm != null && arm.LastNatural > 0.05f && Interop.Alive(arm.Upper))
             {
-                var d = (target - arm.Upper.position).magnitude;
+                var d = (target - arm.Upper.Pos()).magnitude;
                 if (d > 1.2f * arm.LastNatural) { why = $"the target is {d:0.00} m from the shoulder, {d / arm.LastNatural:0.0} arm lengths"; return true; }
             }
             return false;
@@ -286,10 +286,10 @@ namespace CustomAvatars
         {
             if (start) Episodes++;
             var ctrl = left ? LocalRig.LeftController : LocalRig.RightController;
-            string P(Transform t) => Interop.Alive(t) ? Interop.Vec(t.position) : "-";
+            string P(Transform t) => Interop.Alive(t) ? Interop.Vec(t.Pos()) : "-";
             ModLog.Headline($"{ModLog.Stamp} {(left ? "left" : "right")} hand: {(start ? "IMPLAUSIBLE TARGET, the arm rests at the side and the glove shows" : "target back to normal")} ({why}); " +
                             $"hand object {P(g?.Tr)}, controller {P(ctrl)}, head {P(LocalRig.Head?.transform)}; " +
-                            $"finger matrices last changed {(g == null || g.LastPoseChange < 0 ? "never" : $"{Time.realtimeSinceStartup - g.LastPoseChange:0.0} s ago")}");
+                            $"finger matrices last changed {(g == null || g.LastPoseChange < 0 ? "never" : $"{Clock.Now - g.LastPoseChange:0.0} s ago")}");
         }
 
         // Floor evidence.
@@ -297,7 +297,7 @@ namespace CustomAvatars
         private static float _learnedOffset = float.NaN;
         private static float _rayY = float.NaN;
         private static string _rayHit = "not cast yet";
-        private static int _rayFrame;
+        private static long _rayFrame;
 
         /// <summary>
         /// The ground the player stands on. The 0.2.0 session showed the play space's base about
@@ -311,6 +311,9 @@ namespace CustomAvatars
         /// including the hands' root (the object named after the player), with its horizontal
         /// distance from the camera.
         /// </summary>
+        /// <summary>Every 30th frame: the frame the per-frame code also writes its text for the log and status page.</summary>
+        private static bool TextFrame => Clock.Frame % 30 == 0;
+
         private static float Floor()
         {
             var body = Bodies.Local?.Body ?? LocalRig.BodyHint;
@@ -320,14 +323,14 @@ namespace CustomAvatars
             {
                 if (Interop.Alive(body))
                 {
-                    bodyY = body.transform.position.y;
-                    bodyActive = body.gameObject.activeInHierarchy && body.IsAnimationInitialized;
+                    bodyY = body.transform.Pos().y;
+                    bodyActive = body.gameObject.ActiveInHierarchy() && body.IsAnimationInitialized;
                 }
             }
             catch { }
-            var baseY = Interop.Alive(LocalRig.Base) ? LocalRig.Base.position.y : float.NaN;
-            var cam = LocalRig.Head.transform.position;
-            var now = Time.realtimeSinceStartup;
+            var baseY = Interop.Alive(LocalRig.Base) ? LocalRig.Base.Pos().y : float.NaN;
+            var cam = LocalRig.Head.transform.Pos();
+            var now = Clock.Now;
 
             // Learn the base-to-ground offset while the body stands on the ground.
             if (bodyActive && !float.IsNaN(bodyY) && !float.IsNaN(baseY))
@@ -346,9 +349,9 @@ namespace CustomAvatars
             else _activeSince = -1f;
 
             // The ray, every frame: cheap, and it follows uneven ground.
-            if (Time.frameCount != _rayFrame)
+            if (Clock.Frame != _rayFrame)
             {
-                _rayFrame = Time.frameCount;
+                _rayFrame = Clock.Frame;
                 _rayY = float.NaN;
                 try
                 {
@@ -359,10 +362,10 @@ namespace CustomAvatars
                     if (Physics.Raycast(cam, Vector3.down, out var hit, 3f, mask, QueryTriggerInteraction.Ignore))
                     {
                         _rayY = hit.point.y;
-                        if (Time.frameCount % 90 == 0)
+                        if (Clock.Frame % 90 == 0)
                             _rayHit = $"`{Interop.Name(hit.collider)}` layer {hit.collider.gameObject.layer} ({LocalRig.LayerName(hit.collider.gameObject.layer)}) at {hit.point.y:0.000}";
                     }
-                    else if (Time.frameCount % 90 == 0) _rayHit = "nothing within 3 m";
+                    else if (Clock.Frame % 90 == 0) _rayHit = "nothing within 3 m";
                 }
                 catch (Exception e) { ModLog.Fail("casting the floor ray", e); }
             }
@@ -370,14 +373,14 @@ namespace CustomAvatars
             float floor;
             var rayOk = !float.IsNaN(_rayY) && cam.y - _rayY > 0.4f && cam.y - _rayY < 2.6f;
             if (bodyActive && !float.IsNaN(bodyY)) { floor = bodyY; _floorSource = "the local body's root (active)"; }
-            else if (!float.IsNaN(_learnedOffset) && !float.IsNaN(baseY)) { floor = baseY - _learnedOffset; _floorSource = $"the play space's base minus the learned {_learnedOffset:0.000} m"; }
+            else if (!float.IsNaN(_learnedOffset) && !float.IsNaN(baseY)) { floor = baseY - _learnedOffset; _floorSource = !TextFrame ? _floorSource : $"the play space's base minus the learned {_learnedOffset:0.000} m"; }
             else if (rayOk) { floor = _rayY; _floorSource = "the ray cast down from the head camera"; }
             else if (!float.IsNaN(baseY)) { floor = baseY; _floorSource = "the play space's base (nothing better known)"; }
             else { floor = cam.y - 1.6f; _floorSource = "nothing: 1.6 m below the camera"; }
 
             var handsRoot = Gloves.RootTransform;
-            var rootXZ = Interop.Alive(handsRoot) ? new Vector2(handsRoot.position.x - cam.x, handsRoot.position.z - cam.z).magnitude : float.NaN;
-            FloorLine = $"floor {floor:0.000} from {_floorSource}; camera at {cam.y:0.000}; candidates: local body root {Y(bodyY)}{(float.IsNaN(bodyY) ? "" : bodyActive ? " (active)" : " (inactive)")}, " +
+            var rootXZ = !TextFrame ? float.NaN : Interop.Alive(handsRoot) ? new Vector2(handsRoot.Pos().x - cam.x, handsRoot.Pos().z - cam.z).magnitude : float.NaN;
+            if (TextFrame) FloorLine = $"floor {floor:0.000} from {_floorSource}; camera at {cam.y:0.000}; candidates: local body root {Y(bodyY)}{(float.IsNaN(bodyY) ? "" : bodyActive ? " (active)" : " (inactive)")}, " +
                         $"play space base {Y(baseY)}, learned base offset {Y(_learnedOffset)}, ray {Y(_rayY)} (hit {_rayHit}), " +
                         $"hands' root {Y(Gloves.RootY)} ({(float.IsNaN(rootXZ) ? "-" : $"{rootXZ:0.00} m from the camera horizontally")})";
             return floor;
@@ -406,13 +409,13 @@ namespace CustomAvatars
             var rigBody = body ?? Bodies.NearestToCamera()?.Body;
             var bodyScale = float.NaN;
             var bodyActive = false;
-            var now = Time.realtimeSinceStartup;
+            var now = Clock.Now;
             try
             {
                 if (Interop.Alive(body))
                 {
-                    bodyScale = body.transform.lossyScale.y;
-                    bodyActive = body.gameObject.activeInHierarchy && body.IsAnimationInitialized;
+                    bodyScale = body.transform.Lossy().y;
+                    bodyActive = body.gameObject.ActiveInHierarchy() && body.IsAnimationInitialized;
                 }
             }
             catch { }
@@ -443,18 +446,18 @@ namespace CustomAvatars
             else if (!float.IsNaN(_lastActiveScale) && !float.IsNaN(gameHead))
             {
                 m = gameHead * _lastActiveScale / _avatarHead * setting;
-                _scaleSource = $"the game's body scale {_lastActiveScale:0.###} last seen while the body was active x game head {gameHead:0.###} m / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
+                _scaleSource = !TextFrame ? _scaleSource : $"the game's body scale {_lastActiveScale:0.###} last seen while the body was active x game head {gameHead:0.###} m / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
             }
             else if (!float.IsNaN(_heldHead) && !float.IsNaN(gameHead))
             {
                 var estimate = Mathf.Clamp(_heldHead / gameHead, 0.9f, 1.1f);
                 m = gameHead * estimate / _avatarHead * setting;
-                _scaleSource = $"an estimate of the game's body scale, {estimate:0.###} = held head height {_heldHead:0.###} m / game head {gameHead:0.###} m ({(body != null ? "local body's rig" : "the nearest body's rig")}) clamped to 0.9..1.1, x game head / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
+                _scaleSource = !TextFrame ? _scaleSource : $"an estimate of the game's body scale, {estimate:0.###} = held head height {_heldHead:0.###} m / game head {gameHead:0.###} m ({(body != null ? "local body's rig" : "the nearest body's rig")}) clamped to 0.9..1.1, x game head / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
             }
             else if (!float.IsNaN(_heldHead))
             {
                 m = _heldHead / _avatarHead * setting;
-                _scaleSource = $"no game rig known: held head height {_heldHead:0.###} m / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
+                _scaleSource = !TextFrame ? _scaleSource : $"no game rig known: held head height {_heldHead:0.###} m / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
             }
             else { m = setting; _scaleSource = "nothing to measure yet: the setting scale alone"; }
 
@@ -462,11 +465,11 @@ namespace CustomAvatars
             if (float.IsNaN(_shownMultiplier)) _shownMultiplier = m;
             else
             {
-                var step = 0.2f * Mathf.Clamp(Time.deltaTime, 0f, 0.1f);
+                var step = 0.2f * Mathf.Clamp(Clock.Dt, 0f, 0.1f);
                 _shownMultiplier = Mathf.MoveTowards(_shownMultiplier, m, step);
             }
-            var handScale = Gloves.Left != null && Gloves.Left.Alive ? Gloves.Left.Tr.lossyScale.y : float.NaN;
-            ScaleLine = $"x{_shownMultiplier:0.###} (moving toward x{m:0.###}) from {_scaleSource}; for comparison: mirror instance {(mirror != null ? $"x{mirror.Multiplier:0.###}{(mirror.Shown ? "" : " (hidden)")}" : "none")}, " +
+            var handScale = TextFrame && Gloves.Left != null && Gloves.Left.Alive ? Gloves.Left.Tr.Lossy().y : float.NaN;
+            if (TextFrame) ScaleLine = $"x{_shownMultiplier:0.###} (moving toward x{m:0.###}) from {_scaleSource}; for comparison: mirror instance {(mirror != null ? $"x{mirror.Multiplier:0.###}{(mirror.Shown ? "" : " (hidden)")}" : "none")}, " +
                         $"local body scale {Y(bodyScale)}{(float.IsNaN(bodyScale) ? "" : bodyActive ? " (active)" : " (inactive)")}, last active scale {Y(_lastActiveScale)}, hand object scale {Y(handScale)}, held head height {Y(_heldHead)} m";
             return _shownMultiplier;
         }
@@ -474,12 +477,20 @@ namespace CustomAvatars
         /// <summary>Once a second while shown: the numbers the next session is read from.</summary>
         private static int _bodyScaleLines;
 
+        private static int _checks;
+
+        /// <summary>
+        /// The first-person state line. Built every second for the first ten seconds of an
+        /// avatar and with log_verbose, otherwise every tenth second: it reads the game's equipment
+        /// (GetComponentsInChildren arrays) and builds a long string, and nothing needs it more often.
+        /// </summary>
         public static void CheckOncePerSecond()
         {
             if (Model == null || !Shown || _solver == null) return;
+            if (_checks++ > 10 && !Settings.Current.LogVerbose && _checks % 10 != 0) return;
             var cam = LocalRig.Head.transform;
             var sb = new StringBuilder();
-            sb.Append($"head {cam.position.y - _floor:0.000} m above the floor; {FloorLine}; scale {ScaleLine}; ");
+            sb.Append($"head {cam.Pos().y - _floor:0.000} m above the floor; {FloorLine}; scale {ScaleLine}; ");
             sb.Append($"hips {_solver.HipsHeight:0.000} m above the floor, sitting {_solver.Sitting:0.00}{_solver.Bent}, torso yaw {_solver.BodyYaw:0} vs head {_solver.HeadYaw:0}, head bone miss {_solver.HeadMiss:0.000} m, {_solver.Steps} steps, hips moving {_solver.HipsSpeed:0.0} m/s{(_solver.HipsSpeed > 0.5f ? " (feet glide)" : "")}; ");
             foreach (var left in new[] { true, false })
             {
@@ -492,8 +503,8 @@ namespace CustomAvatars
                 sb.Append($"{(left ? "L" : "R")} arm: target from {SourceText(source)}; {(source != Glove.TargetSource.None ? ArmSolver.Describe(arm) : "hangs at rest")}; " +
                           $"fingers {(_hands.Usable(s, g) ? "from the glove" : $"at rest ({AvatarHands.Why(s, g)})")}; ");
                 if (g != null && s != null && s.Ok)
-                    sb.Append($"hand size: glove wrist to middle base {(s.GloveLength > 0f ? $"{s.GloveLength:0.000} m" : "-")}, avatar {s.RestWristToMiddle * Model.Nodes[0].lossyScale.y:0.000} m" +
-                              $"{(s.GloveLength > 0f ? $", ratio avatar/glove {s.RestWristToMiddle * Model.Nodes[0].lossyScale.y / s.GloveLength:0.00}" : "")} (hand_fit x{s.Fit:0.00}); ");
+                    sb.Append($"hand size: glove wrist to middle base {(s.GloveLength > 0f ? $"{s.GloveLength:0.000} m" : "-")}, avatar {s.RestWristToMiddle * Model.Nodes[0].Lossy().y:0.000} m" +
+                              $"{(s.GloveLength > 0f ? $", ratio avatar/glove {s.RestWristToMiddle * Model.Nodes[0].Lossy().y / s.GloveLength:0.00}" : "")} (hand_fit x{s.Fit:0.00}); ");
                 sb.Append($"curls in degrees, right after posing: {_curlAfterApply[left ? 0 : 1]}; now: {_hands.CurlLine(s, g)}; ");
                 sb.Append($"holding {(held == null ? "unreadable" : held.Value ? "something" : "nothing")}{(Hider.IsHidden(g) ? ", glove hidden" : ", glove shown")}; ");
                 sb.Append($"{(left ? "L" : "R")} leg: {LegSolver.Describe(leg, _floor)}; ");
@@ -504,7 +515,7 @@ namespace CustomAvatars
             sb.Append($"glove hiding {Settings.Current.GloveHiding.ToString().ToLowerInvariant()}: {(Settings.Current.GloveHiding == GloveHide.Patch ? GloveRenderPatch.Sample() : Settings.Current.GloveHiding == GloveHide.Material ? GloveMaterial.State : Settings.Current.GloveHiding == GloveHide.Blocker ? Hider.StateLine : "off")}; ");
             try
             {
-                EquipmentLine = Displays.Describe(_solver.ChestPosition, _solver.BodyRight, _solver.BodyForward, cam.position);
+                EquipmentLine = Displays.Describe(_solver.ChestPosition, _solver.BodyRight, _solver.BodyForward, cam.Pos());
                 sb.Append(EquipmentLine);
             }
             catch (Exception e) { ModLog.Fail("describing the equipment", e); }
@@ -533,7 +544,7 @@ namespace CustomAvatars
             {
                 var s = _hands.For(left);
                 if (s == null || !s.Ok) continue;
-                var avatar = s.RestWristToMiddle * Model.Nodes[0].lossyScale.y;
+                var avatar = s.RestWristToMiddle * Model.Nodes[0].Lossy().y;
                 sb.Append($"{s.Name}: avatar wrist to middle base {avatar:0.000} m, glove {(s.GloveLength > 0f ? $"{s.GloveLength:0.000} m, avatar/glove {avatar / s.GloveLength:0.00}" : "not measured yet")}; ");
             }
             return sb.Length == 0 ? "no hand frame on the avatar" : sb + $"hand_fit {ModSettings.F(Settings.Current.HandFitAmount)}";

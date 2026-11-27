@@ -100,13 +100,13 @@ namespace CustomAvatars
             for (var i = 0; i < count; i++)
             {
                 var t = model.Nodes[i];
-                _restLocalRot[i] = t.localRotation;
-                _restLocalPos[i] = t.localPosition;
-                _restLocalScale[i] = t.localScale;
+                _restLocalRot[i] = t.LRot();
+                _restLocalPos[i] = t.LPos();
+                _restLocalScale[i] = t.LScale();
                 _parentIndex[i] = model.Assets.File.Nodes[i].Parent;
             }
             if (_hips == null || _head == null) { BuildLines.Add("no hips or head bone: the first-person avatar cannot be posed"); return; }
-            _headRestScale = _head.localScale;
+            _headRestScale = _head.LScale();
 
             // Rest measurements, with the root at the origin: model space with the stored root
             // scale. The avatar's origin is taken as its floor (the exporter's avatars stand on it).
@@ -114,52 +114,52 @@ namespace CustomAvatars
             var rUp = model.Bone("RightUpperLeg");
             var lFoot = model.Bone("LeftFoot");
             var rFoot = model.Bone("RightFoot");
-            var feetMid = lFoot != null && rFoot != null ? 0.5f * (lFoot.position + rFoot.position) : new Vector3(_hips.position.x, 0f, _hips.position.z);
-            var up = (_head.position - feetMid).normalized;
-            var right = lUp != null && rUp != null ? rUp.position - lUp.position : Vector3.right;
+            var feetMid = lFoot != null && rFoot != null ? 0.5f * (lFoot.Pos() + rFoot.Pos()) : new Vector3(_hips.Pos().x, 0f, _hips.Pos().z);
+            var up = (_head.Pos() - feetMid).normalized;
+            var right = lUp != null && rUp != null ? rUp.Pos() - lUp.Pos() : Vector3.right;
             var forward = Vector3.ProjectOnPlane(Vector3.Cross(right, up), up);
             if (forward.sqrMagnitude < 1e-8f) forward = Vector3.forward;
             _viewRest = Quaternion.LookRotation(forward, up);
-            _headRestRot = _head.rotation;
+            _headRestRot = _head.Rot();
 
             var lEye = model.Bone("LeftEye");
             var rEye = model.Bone("RightEye");
             Vector3 eyes;
             string eyesFrom;
             var neck = model.Bone("Neck");
-            if (lEye != null && rEye != null) { eyes = 0.5f * (lEye.position + rEye.position); eyesFrom = "the eye bones"; }
+            if (lEye != null && rEye != null) { eyes = 0.5f * (lEye.Pos() + rEye.Pos()); eyesFrom = "the eye bones"; }
             else
             {
-                var headLen = neck != null ? (_head.position - neck.position).magnitude : 0.1f * (_head.position - feetMid).magnitude;
-                eyes = _head.position + up * headLen * 0.5f + forward * headLen * 0.5f;
+                var headLen = neck != null ? (_head.Pos() - neck.Pos()).magnitude : 0.1f * (_head.Pos() - feetMid).magnitude;
+                eyes = _head.Pos() + up * headLen * 0.5f + forward * headLen * 0.5f;
                 eyesFrom = "an estimate (no eye bones): half a neck length above and in front of the head bone";
             }
-            _eyeOffsetInHead = Quaternion.Inverse(_headRestRot) * (eyes - _head.position);
+            _eyeOffsetInHead = Quaternion.Inverse(_headRestRot) * (eyes - _head.Pos());
 
-            _hipsModel = _hips.position;
+            _hipsModel = _hips.Pos();
             var inv = Quaternion.Inverse(_viewRest);
-            _hipsToHeadInBody = inv * (_head.position - _hips.position);
-            _torso = (_head.position - _hips.position).magnitude;
-            _hipsHeight = _hips.position.y;
+            _hipsToHeadInBody = inv * (_head.Pos() - _hips.Pos());
+            _torso = (_head.Pos() - _hips.Pos()).magnitude;
+            _hipsHeight = _hips.Pos().y;
             var lKnee = model.Bone("LeftLowerLeg");
             var rKnee = model.Bone("RightLowerLeg");
-            _kneeHeight = lKnee != null ? lKnee.position.y : _hipsHeight * 0.5f;
+            _kneeHeight = lKnee != null ? lKnee.Pos().y : _hipsHeight * 0.5f;
             if (lUp != null && lKnee != null && lFoot != null)
             {
-                _thigh = (lKnee.position - lUp.position).magnitude;
-                _leg = _thigh + (lFoot.position - lKnee.position).magnitude;
+                _thigh = (lKnee.Pos() - lUp.Pos()).magnitude;
+                _leg = _thigh + (lFoot.Pos() - lKnee.Pos()).magnitude;
             }
             else { _thigh = _hipsHeight * 0.5f; _leg = _hipsHeight; }
             var feet = new[] { lFoot, rFoot };
             for (var s = 0; s < 2; s++)
             {
                 if (feet[s] == null) continue;
-                _footInBody[s] = inv * (feet[s].position - _hips.position);
-                _ankle[s] = feet[s].position.y;
-                _footRestRot[s] = feet[s].rotation;
+                _footInBody[s] = inv * (feet[s].Pos() - _hips.Pos());
+                _ankle[s] = feet[s].Pos().y;
+                _footRestRot[s] = feet[s].Rot();
             }
 
-            BuildLines.Add($"body frame at rest: forward {Interop.Vec(forward.normalized)}, up {Interop.Vec(up)}; eyes from {eyesFrom}, {(eyes - _head.position).magnitude:0.000} m from the head bone");
+            BuildLines.Add($"body frame at rest: forward {Interop.Vec(forward.normalized)}, up {Interop.Vec(up)}; eyes from {eyesFrom}, {(eyes - _head.Pos()).magnitude:0.000} m from the head bone");
             BuildLines.Add($"rest (stored root scale): torso hips to head {_torso:0.000} m, hips height {_hipsHeight:0.000} m, knee height {_kneeHeight:0.000} m, " +
                            $"thigh {_thigh:0.000} m, leg {_leg:0.000} m, ankles {_ankle[0]:0.000} / {_ankle[1]:0.000} m above the avatar's origin; " +
                            $"spine bones driven: {string.Join(", ", Array.ConvertAll(_spine, t => $"`{t.name}`"))}");
@@ -179,11 +179,11 @@ namespace CustomAvatars
             for (var i = 1; i < _model.Nodes.Length; i++)
             {
                 var t = _model.Nodes[i];
-                t.localRotation = _restLocalRot[i];
-                t.localPosition = _restLocalPos[i];
-                t.localScale = _restLocalScale[i];
+                t.SetLRot(_restLocalRot[i]);
+                t.SetLPos(_restLocalPos[i]);
+                t.SetLScale(_restLocalScale[i]);
             }
-            _root.localScale = _model.StoredRootScale * m;
+            _root.SetLScale(_model.StoredRootScale * m);
 
             // The head.
             var headRot = camRot * Quaternion.Inverse(_viewRest) * _headRestRot;
@@ -249,36 +249,36 @@ namespace CustomAvatars
             var hipsTarget = new Vector3(_hipsXZ.x, hipsY, _hipsXZ.z);
             HipsHeight = hipsY - floor;
 
-            _root.rotation = rootRot;
-            _root.position = hipsTarget - rootRot * (_hipsModel * m);
+            _root.SetRot(rootRot);
+            _root.SetPos(hipsTarget - rootRot * (_hipsModel * m));
 
             // The spine: a share of the head's turn, then bend until the head bone is at the head.
             if (_spine.Length > 0)
             {
                 var twist = Mathf.Clamp(Mathf.DeltaAngle(_bodyYaw, HeadYaw), -70f, 70f) * 0.6f;
                 for (var k = 0; k < _spine.Length; k++)
-                    _spine[k].rotation = Quaternion.AngleAxis(twist * _spineWeights[k], Vector3.up) * _spine[k].rotation;
+                    _spine[k].SetRot(Quaternion.AngleAxis(twist * _spineWeights[k], Vector3.up) * _spine[k].Rot());
                 for (var pass = 0; pass < 3; pass++)
                 {
-                    var v0 = _head.position - _hips.position;
-                    var v1 = headPos - _hips.position;
+                    var v0 = _head.Pos() - _hips.Pos();
+                    var v1 = headPos - _hips.Pos();
                     if (v0.sqrMagnitude < 1e-8f || v1.sqrMagnitude < 1e-8f) break;
                     var r = Quaternion.FromToRotation(v0, v1);
                     for (var k = 0; k < _spine.Length; k++)
-                        _spine[k].rotation = Quaternion.Slerp(Quaternion.identity, r, _spineWeights[k]) * _spine[k].rotation;
+                        _spine[k].SetRot(Quaternion.Slerp(Quaternion.identity, r, _spineWeights[k]) * _spine[k].Rot());
                 }
             }
-            var residual = headPos - _head.position;
+            var residual = headPos - _head.Pos();
             HeadMiss = residual.magnitude;
             if (HipsCapped && residual.y > 0f) residual.y = 0f;   // never lift the feet off the floor to reach the head
-            if (HeadMiss < 0.5f) _root.position += residual;
-            _head.rotation = headRot;
-            _head.localScale = Settings.Current.HideHead ? _headRestScale * 1e-4f : _headRestScale;
+            if (HeadMiss < 0.5f) _root.SetPos(_root.Pos() + (residual));
+            _head.SetRot(headRot);
+            _head.SetLScale(Settings.Current.HideHead ? _headRestScale * 1e-4f : _headRestScale);
 
             // The legs.
             var standing = _hipsHeight * m;
             var seated = _kneeHeight * m;
-            Sitting = Mathf.Clamp01((standing - (_hips.position.y - floor)) / Mathf.Max(0.05f, standing - seated));
+            Sitting = Mathf.Clamp01((standing - (_hips.Pos().y - floor)) / Mathf.Max(0.05f, standing - seated));
             PlaceFeet(floor, m, dt, bodyRot, bodyFwd);
             var legs = new[] { Legs.Left, Legs.Right };
             for (var s = 0; s < 2; s++)
@@ -310,7 +310,7 @@ namespace CustomAvatars
 
         private void PlaceFeet(float floor, float m, float dt, Quaternion bodyRot, Vector3 bodyFwd)
         {
-            var hipsFloor = new Vector3(_hips.position.x, floor, _hips.position.z);
+            var hipsFloor = new Vector3(_hips.Pos().x, floor, _hips.Pos().z);
             var threshold = 0.25f * _leg * m;
             // Moving (smooth locomotion, 0.3.0's leg misses before the mirror): above 0.5 m/s the
             // feet glide under the hips instead of stepping, which one step at a time could not
@@ -335,7 +335,7 @@ namespace CustomAvatars
                     continue;
                 }
                 // A planted foot beyond the leg's reach steps at once, whatever the other foot does.
-                var hipJoint = _hips.position;
+                var hipJoint = _hips.Pos();
                 var tooFar = (f.Pos - hipJoint).magnitude > 1.02f * _leg * m + (_hipsHeight - _ankle[s] - _leg) * m;
                 if (f.T < 0f && tooFar) { f.T = 0f; f.From = f.Pos; f.FromYaw = f.Yaw; Steps++; }
                 if (f.T < 0f)
@@ -378,7 +378,7 @@ namespace CustomAvatars
         public void ApplyBodyMode(bool trianglesRemoved = false)
         {
             var chest = _model.Bone("UpperChest") ?? _model.Bone("Chest") ?? _model.Bone("Spine") ?? _hips;
-            if (chest != null) ChestPosition = chest.position;
+            if (chest != null) ChestPosition = chest.Pos();
             BodyRight = Quaternion.AngleAxis(_bodyYaw, Vector3.up) * Vector3.right;
             BodyForward = Quaternion.AngleAxis(_bodyYaw, Vector3.up) * Vector3.forward;
             var mode = Settings.Current.FirstPersonBody;
@@ -387,7 +387,7 @@ namespace CustomAvatars
             {
                 // The left-out parts are not in the meshes; the head is still shrunk, so nothing
                 // that reads the head's size (the face driver) treats it as shown.
-                if (_head != null) _head.localScale = _headRestScale * 1e-4f;
+                if (_head != null) _head.SetLScale(_headRestScale * 1e-4f);
                 BodyModeLine = $"{(mode == FirstPersonBody.Limbs ? "arms and legs" : "arms")} only, with the other triangles removed from the meshes";
                 return;
             }
@@ -422,11 +422,11 @@ namespace CustomAvatars
             for (var i = 0; i < nodes.Length; i++)
             {
                 if (!below[i]) continue;
-                _recordedPos[i] = nodes[i].position;
-                _recordedRot[i] = nodes[i].rotation;
-                _recordedScale[i] = nodes[i].lossyScale.y;
+                _recordedPos[i] = nodes[i].Pos();
+                _recordedRot[i] = nodes[i].Rot();
+                _recordedScale[i] = nodes[i].Lossy().y;
             }
-            _hips.localScale = _restLocalScale[hipsIndex] * 1e-4f;
+            _hips.SetLScale(_restLocalScale[hipsIndex] * 1e-4f);
             var hidden = 0;
             // Parents come before their children in the file, so one pass in order is enough.
             for (var i = 0; i < nodes.Length; i++)
@@ -435,13 +435,13 @@ namespace CustomAvatars
                 var t = nodes[i];
                 if (keepRoot[i])
                 {
-                    var now = t.lossyScale.y;
-                    if (now > 1e-12f) t.localScale = t.localScale * (_recordedScale[i] / now);
+                    var now = t.Lossy().y;
+                    if (now > 1e-12f) t.SetLScale(t.LScale() * (_recordedScale[i] / now));
                     t.SetPositionAndRotation(_recordedPos[i], _recordedRot[i]);
                 }
                 else if (!kept[i])
                 {
-                    t.position = _recordedPos[i];
+                    t.SetPos(_recordedPos[i]);
                     hidden++;
                 }
             }
@@ -453,7 +453,7 @@ namespace CustomAvatars
         {
             Arms.Release();
             Legs.Release();
-            if (Interop.Alive(_head)) _head.localScale = _headRestScale;
+            if (Interop.Alive(_head)) _head.SetLScale(_headRestScale);
         }
     }
 }

@@ -134,11 +134,42 @@ namespace CustomAvatars
         public static Vector3 ToUnity(V3 v) => new Vector3(v.X, v.Y, v.Z);
 
         /// <summary>Reads the matrices straight from the NativeArray's buffer. Returns the count, or -1.</summary>
+        private static int _matricesOffset = int.MinValue;
+
+        /// <summary>
+        /// The hand's finger matrices, read straight from its fingerBoneMatrices field (a
+        /// NativeArray: buffer pointer at 0, length at 8, dump.cs). The FingerBoneMatrices property
+        /// returns the struct through il2cpp_runtime_invoke, which boxed it on the il2cpp heap for
+        /// every hand every frame.
+        /// </summary>
         public unsafe int ReadRaw()
         {
-            var arr = Posable.FingerBoneMatrices;
-            var n = arr.m_Length;
-            var p = (float*)arr.m_Buffer;
+            if (_matricesOffset == int.MinValue)
+            {
+                _matricesOffset = -1;
+                try
+                {
+                    var f = Il2CppInterop.Runtime.IL2CPP.il2cpp_class_get_field_from_name(Il2CppInterop.Runtime.Il2CppClassPointerStore<GpuSkinnedPosableHandBehaviour>.NativeClassPtr, "fingerBoneMatrices");
+                    if (f != IntPtr.Zero) _matricesOffset = (int)Il2CppInterop.Runtime.IL2CPP.il2cpp_field_get_offset(f);
+                }
+                catch { _matricesOffset = -1; }
+                ModLog.Line($"- {ModLog.Stamp} gloves: finger matrices read {(_matricesOffset > 0 ? $"from the fingerBoneMatrices field at offset 0x{_matricesOffset:X}" : "through the FingerBoneMatrices property (the field was not found)")}");
+            }
+            int n;
+            float* p;
+            var obj = Posable.Pointer;
+            if (_matricesOffset > 0 && obj != IntPtr.Zero)
+            {
+                var field = (byte*)obj + _matricesOffset;
+                p = *(float**)field;
+                n = *(int*)(field + 8);
+            }
+            else
+            {
+                var arr = Posable.FingerBoneMatrices;
+                n = arr.m_Length;
+                p = (float*)arr.m_Buffer;
+            }
             if (p == null || n <= 0 || n > Raw.Length) return -1;
             for (var i = 0; i < n; i++)
             {
@@ -300,10 +331,11 @@ namespace CustomAvatars
         private GpuSkinnedPosableHandScriptable MatchConfig(int[] hierarchy, List<string> log)
         {
             Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<GpuSkinnedPosableHandScriptable> all;
-            // The configs are assets: one search serves every glove for 60 s (0.7.2 searched the
-            // whole object table once per glove, sixteen times a second with eight other bodies).
-            var now = Time.realtimeSinceStartup;
-            if (_configs != null && now - _configsAt < 60f && AllAlive(_configs)) all = _configs;
+            // The configs are assets: one search serves every glove (0.7.2 searched the whole object
+            // table once per glove, sixteen times a second with eight other bodies).
+            var now = Clock.Now;
+            // Kept for the whole run while every config in it is alive (they are assets; 0.8.2 searched again after 60 s).
+            if (_configs != null && AllAlive(_configs)) all = _configs;
             else
             {
                 try { all = Resources.FindObjectsOfTypeAll<GpuSkinnedPosableHandScriptable>(); }
@@ -380,9 +412,9 @@ namespace CustomAvatars
         {
             if (Space != GloveMath.SpaceKind.Unknown || Parent == null || RestPos == null) return;
             _spaceChecks++;
-            if (Tr.position.magnitude < 1f) return;   // hand space and world space could look alike near the origin
+            if (Tr.Pos().magnitude < 1f) return;   // hand space and world space could look alike near the origin
             var passing = GloveMath.Passing(RawM, BindInverse, Parent, Layout.Root >= 0 ? Layout.Root : 0, WristBone, RestPos,
-                                            ToM4(Tr.localToWorldMatrix), Tr.lossyScale.x, out _lastScores);
+                                            ToM4(Tr.L2W()), Tr.Lossy().x, out _lastScores);
             if (passing.Count == 1)
             {
                 _passes.TryGetValue(passing[0], out var n);
@@ -527,12 +559,12 @@ namespace CustomAvatars
             var sig = 0f;
             for (var i = 0; i < n; i++) { var m = Raw[i]; sig += m.m03 * 1.3f + m.m13 * 1.7f + m.m23 * 1.9f + m.m00 + m.m11 * 0.7f + m.m21 * 0.3f; }
             if (sig != _lastSignature) { _lastSignature = sig; LastPoseChange = now; }
-            var trPos = Tr.position;
+            var trPos = Tr.Pos();
             if ((trPos - _lastTrPos).sqrMagnitude > 1e-8f) { _lastTrPos = trPos; LastMoveChange = now; }
 
             if (!SpaceDecided || !MirrorDecided || !RotationKnown || !RestFrameOk) return;
             var world = GloveMath.IsWorld(Space);
-            var toWorld = Tr.localToWorldMatrix;
+            var toWorld = Tr.L2W();
             for (var i = 0; i < n; i++)
             {
                 var m = Mirror(ToUnity(GloveMath.Candidate(Space, RawM[i], BindInverse, i)));
@@ -559,17 +591,17 @@ namespace CustomAvatars
             if (PoseValid) { wrist = Wrist; frame = Frame; grip = Grip; wristToMiddle = WristToMiddle; return TargetSource.Live; }
             if (Alive && RestFrameOk)
             {
-                wrist = Tr.TransformPoint(RestWristLocal);
-                grip = Tr.TransformPoint(RestGripLocal);
-                frame = Tr.rotation * RestFrame;
-                wristToMiddle = RestWristToMiddle * Tr.lossyScale.x;
+                wrist = Tr.TPoint(RestWristLocal);
+                grip = Tr.TPoint(RestGripLocal);
+                frame = Tr.Rot() * RestFrame;
+                wristToMiddle = RestWristToMiddle * Tr.Lossy().x;
                 return TargetSource.RestOnHandObject;
             }
             if (Alive)
             {
-                wrist = Count > WristBone && RestPos != null ? Tr.TransformPoint(ToUnity(RestPos[WristBone])) : Tr.position;
+                wrist = Count > WristBone && RestPos != null ? Tr.TPoint(ToUnity(RestPos[WristBone])) : Tr.Pos();
                 grip = wrist;
-                frame = Tr.rotation;
+                frame = Tr.Rot();
                 wristToMiddle = 0f;
                 return TargetSource.HandObjectOnly;
             }

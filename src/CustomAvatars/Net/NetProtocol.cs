@@ -22,8 +22,18 @@ namespace CustomAvatars.Net
         public const int MaxName = 64;
         public const int MaxModVersion = 16;
         public const int MaxEchoes = 8;
+        /// <summary>The most data one extension packet carries.</summary>
+        public const int MaxExtensionData = 64;
 
-        public enum Type : byte { Hello = 1, Announce = 2, AnnounceAck = 3, Face = 4, Goodbye = 5, Echo = 6 }
+        /// <summary>
+        /// Extension (0.9.1) is a packet for another mod: a channel byte, the nonce of the one player
+        /// it is for (0: everyone) and up to <see cref="MaxExtensionData"/> bytes. 0.9.0 and older
+        /// do not know the type and drop it in Peek (the drop is logged for the first 40 drops of a
+        /// run, then only counted). Its value is 24 rather than 7 so that no single flipped bit turns
+        /// another type's header into it (7 is one bit from 3, 5 and 6; 24 is at least three bits
+        /// from every other type).
+        /// </summary>
+        public enum Type : byte { Hello = 1, Announce = 2, AnnounceAck = 3, Face = 4, Goodbye = 5, Echo = 6, Extension = 24 }
 
         public sealed class Hello
         {
@@ -64,6 +74,14 @@ namespace CustomAvatars.Net
         public sealed class Goodbye { public byte Reason; }
 
         public sealed class Echo { public uint Nonce; public uint SentMs; }
+
+        public sealed class Extension
+        {
+            public byte Channel;
+            /// <summary>The handshake nonce of the player the packet is for; 0 for everyone.</summary>
+            public uint ToNonce;
+            public byte[] Data = Array.Empty<byte>();
+        }
 
         // ------------------------------------------------------------------ encode
 
@@ -141,6 +159,19 @@ namespace CustomAvatars.Net
 
         public static byte[] Encode(Echo e) { var b = Start(Type.Echo); U32(b, e.Nonce); U32(b, e.SentMs); return Done(b); }
 
+        /// <summary>Null when the data is longer than <see cref="MaxExtensionData"/>.</summary>
+        public static byte[] Encode(Extension x)
+        {
+            var data = x.Data ?? Array.Empty<byte>();
+            if (data.Length > MaxExtensionData) return null;
+            var b = Start(Type.Extension);
+            b.Add(x.Channel);
+            U32(b, x.ToNonce);
+            b.Add((byte)data.Length);
+            b.AddRange(data);
+            return Done(b);
+        }
+
         // ------------------------------------------------------------------ decode
 
         private sealed class Reader
@@ -175,7 +206,7 @@ namespace CustomAvatars.Net
 
         /// <summary>
         /// Decodes one packet. Returns the message object (Hello, Announce, AnnounceAck, Face,
-        /// Goodbye or Echo), or null with a reason for anything malformed. A packet must be used
+        /// Goodbye, Echo or Extension), or null with a reason for anything malformed. A packet must be used
         /// to its last byte; trailing bytes are an error.
         /// </summary>
         public static object Decode(byte[] p, int faceTableSize, out string why)
@@ -232,6 +263,15 @@ namespace CustomAvatars.Net
                 }
                 case Type.Goodbye: m = new Goodbye { Reason = r.U8() }; break;
                 case Type.Echo: m = new Echo { Nonce = r.U32(), SentMs = r.U32() }; break;
+                case Type.Extension:
+                {
+                    var x = new Extension { Channel = r.U8(), ToNonce = r.U32() };
+                    var n = r.U8();
+                    if (n > MaxExtensionData) { why = $"an extension with {n} bytes of data"; return null; }
+                    x.Data = r.Bytes(n);
+                    m = x;
+                    break;
+                }
                 default: why = "unknown type"; return null;
             }
             if (r.Bad) { why = $"{t}: a field is out of range or the packet is short"; return null; }

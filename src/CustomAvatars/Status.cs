@@ -77,6 +77,8 @@ namespace CustomAvatars
             {
                 sb.AppendLine("## Frame time (last 10 s)");
                 sb.AppendLine($"- {Perf.LastLine}");
+                sb.AppendLine($"- scene searches (each runs only when triggered, with back-off): {Scans.Schedule.Describe()}");
+                sb.AppendLine($"- fast transform access: {Fast.State}; your body and hands come from {LocalRig.HintSource}");
                 sb.AppendLine();
             });
             Part(sb, () =>

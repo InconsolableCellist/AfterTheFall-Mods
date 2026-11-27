@@ -2,6 +2,11 @@
 
 Work toward porting CustomAvatars to After the Fall (Vertigo Games, Steam app 751630). This folder is separate from `src/`, which targets Dungeons of Eternity.
 
+## Other mods in this repo
+
+- [LaserBeam](src/LaserBeam/README.md) 0.2.0: a soft beam of light from a gun's laser attachment to the game's laser dot, scattering in haze, fog and smoke. Local and visual only.
+- [StayPutVR](src/StayPutVR/README.md) 0.1.0: zombie hits fire your shock device through the StayPutVR app, syringe heals vibrate it, and consenting players can bite each other (over CustomAvatars' sync). Sends nothing while disarmed; changes nothing in the game.
+
 ## What is known (2026-11-22)
 
 - Unity 2021.3.8f1, IL2CPP, metadata version 29. Names are not obfuscated.

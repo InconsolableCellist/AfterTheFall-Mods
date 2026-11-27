@@ -19,9 +19,9 @@ namespace CustomAvatars
         /// </summary>
         public static float Solve(Transform upper, Transform lower, Transform end, Vector3 target, Vector3 hint)
         {
-            var a = upper.position;
-            var b = lower.position;
-            var c = end.position;
+            var a = upper.Pos();
+            var b = lower.Pos();
+            var c = end.Pos();
             if (!Finite(a) || !Finite(b) || !Finite(c) || !Finite(target)) return float.NaN;
 
             var lab = Vector3.Distance(a, b);
@@ -51,9 +51,9 @@ namespace CustomAvatars
                     var roll = Vector3.SignedAngle(perp, want, c - a);
                     if (float.IsFinite(roll) && Mathf.Abs(roll) > 0.01f)
                     {
-                        upper.rotation = Quaternion.AngleAxis(roll, (c - a).normalized) * upper.rotation;
-                        b = lower.position;
-                        c = end.position;
+                        upper.SetRot(Quaternion.AngleAxis(roll, (c - a).normalized) * upper.Rot());
+                        b = lower.Pos();
+                        c = end.Pos();
                         current0 = Vector3.Angle(c - a, b - a) * Mathf.Deg2Rad;
                         middle0 = Vector3.Angle(a - b, c - b) * Mathf.Deg2Rad;
                     }
@@ -65,13 +65,13 @@ namespace CustomAvatars
                 var bendAxis = Vector3.Cross(ca, ba);
                 if (bendAxis.magnitude / Mathf.Max(1e-9f, ca.magnitude * ba.magnitude) < 0.05f) bendAxis = axis;
                 bendAxis.Normalize();
-                upper.rotation = Quaternion.AngleAxis((current1 - current0) * Mathf.Rad2Deg, bendAxis) * upper.rotation;
-                lower.rotation = Quaternion.AngleAxis((middle1 - middle0) * Mathf.Rad2Deg, bendAxis) * lower.rotation;
+                upper.SetRot(Quaternion.AngleAxis((current1 - current0) * Mathf.Rad2Deg, bendAxis) * upper.Rot());
+                lower.SetRot(Quaternion.AngleAxis((middle1 - middle0) * Mathf.Rad2Deg, bendAxis) * lower.Rot());
             }
 
-            var now = end.position;
-            upper.rotation = Quaternion.FromToRotation(now - a, target - a) * upper.rotation;
-            return Vector3.Distance(end.position, target);
+            var now = end.Pos();
+            upper.SetRot(Quaternion.FromToRotation(now - a, target - a) * upper.Rot());
+            return Vector3.Distance(end.Pos(), target);
         }
 
         public static bool Finite(Vector3 v) => !float.IsNaN(v.x + v.y + v.z) && !float.IsInfinity(v.x + v.y + v.z);

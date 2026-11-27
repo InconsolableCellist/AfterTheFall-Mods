@@ -100,16 +100,16 @@ namespace CustomAvatars
                 Side = side,
                 Shoulder = shoulder,
                 Upper = upper, Fore = fore, Hand = hand,
-                UpperRestScale = upper.localScale,
-                ForeRestScale = fore.localScale,
-                HandRestScale = hand.localScale,
-                HandRestLocal = hand.localRotation,
-                HandRestLocalPos = hand.localPosition,
+                UpperRestScale = upper.LScale(),
+                ForeRestScale = fore.LScale(),
+                HandRestScale = hand.LScale(),
+                HandRestLocal = hand.LRot(),
+                HandRestLocalPos = hand.LPos(),
             };
-            var axis = hand.localPosition;
+            var axis = hand.LPos();
             if (axis.sqrMagnitude < 1e-10f)
             {
-                try { axis = fore.InverseTransformDirection(hand.position - fore.position); } catch { }
+                try { axis = fore.ITDir(hand.Pos() - fore.Pos()); } catch { }
             }
             arm.ForeAxisLocal = axis.sqrMagnitude > 1e-10f ? axis.normalized : Vector3.forward;
             return arm;
@@ -129,13 +129,13 @@ namespace CustomAvatars
             Vector3 up = Vector3.zero, right = Vector3.zero;
             try
             {
-                if (Left != null && Right != null) right = Right.Upper.position - Left.Upper.position;
-                if (Interop.Alive(_hips) && Interop.Alive(_neck)) up = _neck.position - _hips.position;
-                if (Interop.Alive(_head)) { body.Head = _head.position; body.HasHead = true; }
+                if (Left != null && Right != null) right = Right.Upper.Pos() - Left.Upper.Pos();
+                if (Interop.Alive(_hips) && Interop.Alive(_neck)) up = _neck.Pos() - _hips.Pos();
+                if (Interop.Alive(_head)) { body.Head = _head.Pos(); body.HasHead = true; }
                 if (Interop.Alive(_root))
                 {
-                    if (right.sqrMagnitude < 1e-8f) right = _root.right;
-                    if (up.sqrMagnitude < 1e-8f) up = _root.up;
+                    if (right.sqrMagnitude < 1e-8f) right = _root.Right();
+                    if (up.sqrMagnitude < 1e-8f) up = _root.Up();
                 }
             }
             catch { }
@@ -157,7 +157,7 @@ namespace CustomAvatars
             foreach (var arm in new[] { Left, Right })
             {
                 if (arm == null) continue;
-                try { RestScales(arm); arm.Hand.localPosition = arm.HandRestLocalPos; } catch { }
+                try { RestScales(arm); arm.Hand.SetLPos(arm.HandRestLocalPos); } catch { }
             }
         }
 
@@ -199,12 +199,12 @@ namespace CustomAvatars
         private static void YieldShoulder(Arm arm)
         {
             if (!Interop.Alive(arm.Shoulder)) return;
-            if (arm.HasYield && arm.Shoulder.localRotation == arm.YieldedLocal)
-                arm.Shoulder.localRotation = arm.PreYieldLocal;
+            if (arm.HasYield && arm.Shoulder.LRot() == arm.YieldedLocal)
+                arm.Shoulder.SetLRot(arm.PreYieldLocal);
             arm.HasYield = false;
 
-            var pivot = arm.Shoulder.position;
-            var from = arm.Upper.position - pivot;
+            var pivot = arm.Shoulder.Pos();
+            var from = arm.Upper.Pos() - pivot;
             var to = arm.TargetPos - pivot;
             if (from.sqrMagnitude < 1e-8f || to.sqrMagnitude < 1e-8f) return;
 
@@ -213,9 +213,9 @@ namespace CustomAvatars
             full.ToAngleAxis(out var fullAngle, out var axis);
             if (axis.sqrMagnitude < 1e-8f || float.IsNaN(fullAngle)) return;
 
-            var reach = Vector3.Distance(arm.Upper.position, arm.Fore.position) / arm.CurrentUpperScale +
-                        Vector3.Distance(arm.Fore.position, arm.Hand.position) / arm.CurrentForeScale;
-            var distance = Vector3.Distance(arm.Upper.position, arm.TargetPos);
+            var reach = Vector3.Distance(arm.Upper.Pos(), arm.Fore.Pos()) / arm.CurrentUpperScale +
+                        Vector3.Distance(arm.Fore.Pos(), arm.Hand.Pos()) / arm.CurrentForeScale;
+            var distance = Vector3.Distance(arm.Upper.Pos(), arm.TargetPos);
             var deficit = distance - reach;
             if (deficit > 0f)
             {
@@ -225,24 +225,24 @@ namespace CustomAvatars
 
             arm.CurrentYield = Mathf.Lerp(arm.CurrentYield, wanted, 0.35f);
             if (arm.CurrentYield < 0.01f) { arm.CurrentYield = 0f; return; }
-            arm.PreYieldLocal = arm.Shoulder.localRotation;
-            arm.Shoulder.rotation = Quaternion.AngleAxis(arm.CurrentYield, axis) * arm.Shoulder.rotation;
-            arm.YieldedLocal = arm.Shoulder.localRotation;
+            arm.PreYieldLocal = arm.Shoulder.LRot();
+            arm.Shoulder.SetRot(Quaternion.AngleAxis(arm.CurrentYield, axis) * arm.Shoulder.Rot());
+            arm.YieldedLocal = arm.Shoulder.LRot();
             arm.HasYield = true;
         }
 
         private static void RestScales(Arm arm)
         {
-            arm.Upper.localScale = arm.UpperRestScale;
-            arm.Fore.localScale = arm.ForeRestScale;
-            arm.Hand.localScale = arm.HandRestScale * arm.HandFit;
+            arm.Upper.SetLScale(arm.UpperRestScale);
+            arm.Fore.SetLScale(arm.ForeRestScale);
+            arm.Hand.SetLScale(arm.HandRestScale * arm.HandFit);
         }
 
         private static void ApplyStretch(Arm arm, float su, float sf)
         {
-            arm.Upper.localScale = arm.UpperRestScale * su;
-            arm.Fore.localScale = arm.ForeRestScale * (sf / su);
-            arm.Hand.localScale = arm.HandRestScale * arm.HandFit / sf;
+            arm.Upper.SetLScale(arm.UpperRestScale * su);
+            arm.Fore.SetLScale(arm.ForeRestScale * (sf / su));
+            arm.Hand.SetLScale(arm.HandRestScale * arm.HandFit / sf);
         }
 
         private static void SplitStretch(float s, float labRest, float lcbRest, out float su, out float sf)
@@ -263,14 +263,14 @@ namespace CustomAvatars
                 arm.Stretched = false;
                 arm.CurrentScale = arm.CurrentUpperScale = arm.CurrentForeScale = 1f;
                 RestScales(arm);
-                arm.Hand.localPosition = arm.HandRestLocalPos;
+                arm.Hand.SetLPos(arm.HandRestLocalPos);
                 return;
             }
 
             try
             {
-                if (!TwoBone.Finite(arm.Upper.position) || !TwoBone.Finite(arm.Fore.position) ||
-                    !TwoBone.Finite(arm.Hand.position) || !TwoBone.Finite(arm.TargetPos) ||
+                if (!TwoBone.Finite(arm.Upper.Pos()) || !TwoBone.Finite(arm.Fore.Pos()) ||
+                    !TwoBone.Finite(arm.Hand.Pos()) || !TwoBone.Finite(arm.TargetPos) ||
                     !float.IsFinite(arm.CurrentScale) || arm.CurrentScale < 0.5f)
                 {
                     arm.CurrentScale = arm.CurrentUpperScale = arm.CurrentForeScale = 1f;
@@ -283,14 +283,14 @@ namespace CustomAvatars
                 }
 
                 // ArmIK: put the hand back on the end of the forearm before measuring anything.
-                arm.Hand.localPosition = arm.HandRestLocalPos;
-                if (!arm.Stretched) arm.Hand.localScale = arm.HandRestScale * arm.HandFit;
+                arm.Hand.SetLPos(arm.HandRestLocalPos);
+                if (!arm.Stretched) arm.Hand.SetLScale(arm.HandRestScale * arm.HandFit);
 
                 YieldShoulder(arm);
 
-                var a = arm.Upper.position;
-                var b = arm.Fore.position;
-                var c = arm.Hand.position;
+                var a = arm.Upper.Pos();
+                var b = arm.Fore.Pos();
+                var c = arm.Hand.Pos();
                 var t = arm.TargetPos;
                 var poleHint = PoleHint(arm, body);
 
@@ -345,22 +345,22 @@ namespace CustomAvatars
                 if (axis.sqrMagnitude >= 1e-10f)
                 {
                     axis.Normalize();
-                    arm.Upper.rotation = Quaternion.AngleAxis((current1 - current0) * Mathf.Rad2Deg, axis) * arm.Upper.rotation;
-                    arm.Fore.rotation = Quaternion.AngleAxis((elbow1 - elbow0) * Mathf.Rad2Deg, axis) * arm.Fore.rotation;
+                    arm.Upper.SetRot(Quaternion.AngleAxis((current1 - current0) * Mathf.Rad2Deg, axis) * arm.Upper.Rot());
+                    arm.Fore.SetRot(Quaternion.AngleAxis((elbow1 - elbow0) * Mathf.Rad2Deg, axis) * arm.Fore.Rot());
                 }
 
-                var handNow = arm.Hand.position;
-                arm.Upper.rotation = Quaternion.FromToRotation(handNow - a, t - a) * arm.Upper.rotation;
-                arm.LastMiss = Vector3.Distance(arm.Hand.position, t);
+                var handNow = arm.Hand.Pos();
+                arm.Upper.SetRot(Quaternion.FromToRotation(handNow - a, t - a) * arm.Upper.Rot());
+                arm.LastMiss = Vector3.Distance(arm.Hand.Pos(), t);
 
                 RollElbow(arm, body, a, t, poleHint);
 
                 if (arm.UseRotation)
                 {
                     Pronate(arm, arm.TargetRot);
-                    arm.Hand.rotation = arm.TargetRot;
+                    arm.Hand.SetRot(arm.TargetRot);
                 }
-                arm.LastElbow = Vector3.Angle(arm.Upper.position - arm.Fore.position, arm.Hand.position - arm.Fore.position);
+                arm.LastElbow = Vector3.Angle(arm.Upper.Pos() - arm.Fore.Pos(), arm.Hand.Pos() - arm.Fore.Pos());
 
                 // hand_lock closes the last gap, but never more than hand_reach_slack past the
                 // arm's reach: 0.5.0 pulled a hand bone 4 m after a glove the game had left behind,
@@ -368,10 +368,10 @@ namespace CustomAvatars
                 // target at full length and the miss stays in the log.
                 if (Settings.Current.HandLock)
                 {
-                    var gap = t - arm.Hand.position;
+                    var gap = t - arm.Hand.Pos();
                     var slack = Mathf.Max(0f, Settings.Current.HandReachSlack);
                     arm.Clamped = gap.magnitude > slack;
-                    arm.Hand.position += arm.Clamped ? gap.normalized * slack : gap;
+                    arm.Hand.SetPos(arm.Hand.Pos() + (arm.Clamped ? gap.normalized * slack : gap));
                 }
             }
             catch { /* one bad frame must not stop the other arm */ }
@@ -393,7 +393,7 @@ namespace CustomAvatars
             if (n.sqrMagnitude < 1e-6f) return;
             n.Normalize();
 
-            var elbow = arm.Fore.position;
+            var elbow = arm.Fore.Pos();
             var elbowPerp = Vector3.ProjectOnPlane(elbow - a, n);
             var radius = elbowPerp.magnitude;
             if (radius < 1e-3f) return;
@@ -421,7 +421,7 @@ namespace CustomAvatars
             var local = new Vector3(Vector3.Dot(wanted, body.Right), Vector3.Dot(wanted, body.Up), Vector3.Dot(wanted, body.Forward));
             if (arm.HasPole && TwoBone.Finite(arm.Pole) && arm.Pole.sqrMagnitude > 1e-8f)
             {
-                var dt = Mathf.Clamp(Time.deltaTime, 0f, 0.1f);
+                var dt = Mathf.Clamp(Clock.Dt, 0f, 0.1f);
                 local = Vector3.Slerp(arm.Pole, local, 1f - Mathf.Exp(-PoleFollowRate * dt));
             }
             arm.Pole = local;
@@ -434,13 +434,13 @@ namespace CustomAvatars
             if (!float.IsFinite(roll)) return;
             arm.LastRoll = roll;
             if (Mathf.Abs(roll) < 0.01f) return;
-            arm.Upper.rotation = Quaternion.AngleAxis(roll, n) * arm.Upper.rotation;
+            arm.Upper.SetRot(Quaternion.AngleAxis(roll, n) * arm.Upper.Rot());
         }
 
         private static void Pronate(Arm arm, Quaternion handRotation)
         {
             var share = Mathf.Clamp01(Settings.Current.ForearmTwist);
-            var handLocal = Quaternion.Inverse(arm.Fore.rotation) * handRotation;
+            var handLocal = Quaternion.Inverse(arm.Fore.Rot()) * handRotation;
             var deviation = handLocal * Quaternion.Inverse(arm.HandRestLocal);
             var twist = TwistAbout(deviation, arm.ForeAxisLocal);
             var angle = SignedTwistDegrees(twist, arm.ForeAxisLocal);
@@ -450,7 +450,7 @@ namespace CustomAvatars
             arm.LastWristTwist = angle - take;
             arm.LastForearmTake = take;
             if (Mathf.Abs(take) < 0.01f) return;
-            arm.Fore.rotation = arm.Fore.rotation * Quaternion.AngleAxis(take, arm.ForeAxisLocal);
+            arm.Fore.SetRot(arm.Fore.Rot() * Quaternion.AngleAxis(take, arm.ForeAxisLocal));
         }
     }
 }

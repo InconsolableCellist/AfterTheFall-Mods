@@ -97,8 +97,8 @@ namespace CustomAvatars
                 Calls++;
                 var left = Gloves.Left;
                 var right = Gloves.Right;
-                Vector3? lp = HideLeft && left != null && left.Alive ? left.Tr.position : (Vector3?)null;
-                Vector3? rp = HideRight && right != null && right.Alive ? right.Tr.position : (Vector3?)null;
+                Vector3? lp = HideLeft && left != null && left.Alive ? left.Tr.Pos() : (Vector3?)null;
+                Vector3? rp = HideRight && right != null && right.Alive ? right.Tr.Pos() : (Vector3?)null;
                 if (lp == null && rp == null && Others.Count == 0) return;
                 var count = __instance.queuedHandCount;
                 var matrices = __instance.localToWorldMatrices;
@@ -123,7 +123,7 @@ namespace CustomAvatars
                         {
                             var o = Others[k];
                             if (!Interop.Alive(o.tr)) continue;
-                            if ((t - o.tr.position).sqrMagnitude < 0.0009f && (float.IsNaN(flag) || (flag > 0.5f) == o.left)) { match = true; OthersZeroed++; }
+                            if ((t - o.tr.Pos()).sqrMagnitude < 0.0009f && (float.IsNaN(flag) || (flag > 0.5f) == o.left)) { match = true; OthersZeroed++; }
                         }
                     }
                     if (!match) continue;

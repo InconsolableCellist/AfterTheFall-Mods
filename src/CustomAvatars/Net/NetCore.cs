@@ -96,6 +96,9 @@ namespace CustomAvatars.Net
                 case NetProtocol.Type.AnnounceAck: return 6;
                 case NetProtocol.Type.Goodbye: return 3;
                 case NetProtocol.Type.Echo: return 2;
+                // Above the 3 a second NetSession.SendExtension lets through, so another mod's
+                // traffic is refused there and never reaches this limit, whose breach stops the session.
+                case NetProtocol.Type.Extension: return 4;
                 default: return 0;
             }
         }

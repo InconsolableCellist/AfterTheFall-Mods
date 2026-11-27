@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test of StayPutVR's pure parts in src/StayPutVR/: the OSC encoder and sender (over loopback),
+    the mDNS packets and OSC Query discovery (against a fake app on loopback), the shock severity,
+    the heal vibration strength, the policy (arm switch, cooldown, ceiling, one shock per down,
+    bites, heals), the damage dealer rule, and the bite messages, consent roster, chomp and reach.
+    Runs without the game or Unity:
+    dotnet run -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>StayPutVRTest</AssemblyName>
+    <RootNamespace>StayPutVRTest</RootNamespace>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\StayPutVR\Osc\OscPacket.cs" Link="Shared\OscPacket.cs" />
+    <Compile Include="..\StayPutVR\Osc\OscSender.cs" Link="Shared\OscSender.cs" />
+    <Compile Include="..\StayPutVR\Osc\MdnsPacket.cs" Link="Shared\MdnsPacket.cs" />
+    <Compile Include="..\StayPutVR\Osc\Discovery.cs" Link="Shared\Discovery.cs" />
+    <Compile Include="..\StayPutVR\Trigger\Severity.cs" Link="Shared\Severity.cs" />
+    <Compile Include="..\StayPutVR\Trigger\HealStrength.cs" Link="Shared\HealStrength.cs" />
+    <Compile Include="..\StayPutVR\Trigger\PolicyCore.cs" Link="Shared\PolicyCore.cs" />
+    <Compile Include="..\StayPutVR\Trigger\DamageSource.cs" Link="Shared\DamageSource.cs" />
+    <Compile Include="..\StayPutVR\Bite\BiteWire.cs" Link="Shared\BiteWire.cs" />
+    <Compile Include="..\StayPutVR\Bite\ChompDetector.cs" Link="Shared\ChompDetector.cs" />
+    <Compile Include="..\StayPutVR\Bite\BiteReach.cs" Link="Shared\BiteReach.cs" />
+  </ItemGroup>
+
+</Project>

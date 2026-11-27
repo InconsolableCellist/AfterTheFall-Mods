@@ -109,7 +109,7 @@ namespace CustomAvatars
                     Blocked.Add(g.Id);
                     BlockedGloves[g.Id] = g;
                     Adds++;
-                    Watches[g.Id] = new Watch { WindowStart = Time.realtimeSinceStartup, ControllerAtStart = Controller(g) };
+                    Watches[g.Id] = new Watch { WindowStart = Clock.Now, ControllerAtStart = Controller(g) };
                     ModLog.Line($"- {ModLog.Stamp} AddHandHiddenBlocker on the {g.Label}");
                 }
                 else
@@ -130,7 +130,7 @@ namespace CustomAvatars
             }
             if (first)
             {
-                _firstAddAt = Time.realtimeSinceStartup;
+                _firstAddAt = Clock.Now;
                 _nextStateLog = _firstAddAt + 1f;
                 LogStates("right after AddHandHiddenBlocker (same frame)");
             }
@@ -141,12 +141,12 @@ namespace CustomAvatars
         private static Vector3 Controller(Glove g)
         {
             var t = g.IsLeft ? LocalRig.LeftController : LocalRig.RightController;
-            return Interop.Alive(t) ? t.position : Vector3.zero;
+            return Interop.Alive(t) ? t.Pos() : Vector3.zero;
         }
 
         private static void LogStatesWhileNew()
         {
-            var now = Time.realtimeSinceStartup;
+            var now = Clock.Now;
             if (!_loggedNextFrame) { _loggedNextFrame = true; LogStates("one frame after the first AddHandHiddenBlocker"); }
             if (_stateLogs >= 10 || now < _nextStateLog) return;
             _nextStateLog = now + 1f;
@@ -171,7 +171,7 @@ namespace CustomAvatars
                     try { sb.Append($", IsHandTransitioning={g.Behaviour.IsHandTransitioning}"); } catch (Exception e) { sb.Append($", IsHandTransitioning unreadable ({e.GetType().Name})"); }
                 }
                 else sb.Append(", no HandBehaviour");
-                var now = Time.realtimeSinceStartup;
+                var now = Clock.Now;
                 sb.Append($", finger matrices last changed {Ago(now, g.LastPoseChange)}, hand object last moved {Ago(now, g.LastMoveChange)}");
                 var held = Gloves.Holding(g);
                 sb.Append($", holding {(held == null ? "unreadable" : held.Value ? "something" : "nothing")}");
@@ -190,9 +190,11 @@ namespace CustomAvatars
         /// </summary>
         private static void WatchForFreeze()
         {
-            var now = Time.realtimeSinceStartup;
-            foreach (var g in new[] { Gloves.Left, Gloves.Right })
+            var now = Clock.Now;
+            if (Blocked.Count == 0) return;
+            for (var k = 0; k < 2; k++)
             {
+                var g = k == 0 ? Gloves.Left : Gloves.Right;
                 if (g == null || !Blocked.Contains(g.Id) || !Watches.TryGetValue(g.Id, out var w)) continue;
                 if (g.LastPoseChange > w.WindowStart) w.PoseChangedSinceHidden = true;
                 if (g.LastMoveChange > w.WindowStart) w.MoveChangedSinceHidden = true;

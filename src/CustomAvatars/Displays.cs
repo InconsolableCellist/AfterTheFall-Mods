@@ -57,7 +57,7 @@ namespace CustomAvatars
             foreach (var (name, t) in items)
             {
                 if (!Interop.Alive(t)) { sb.Append($"{name} -; "); continue; }
-                var d = t.position - chest;
+                var d = t.Pos() - chest;
                 var renderers = 0;
                 try
                 {
@@ -65,7 +65,7 @@ namespace CustomAvatars
                     for (var i = 0; rs != null && i < rs.Length; i++) if (Interop.Alive(rs[i]) && rs[i].enabled) renderers++;
                 }
                 catch { }
-                sb.Append($"{name} ({Vector3.Dot(d, right):0.00}, {Vector3.Dot(d, up):0.00}, {Vector3.Dot(d, forward):0.00}) m, {(t.position - camera).magnitude:0.00} m, " +
+                sb.Append($"{name} ({Vector3.Dot(d, right):0.00}, {Vector3.Dot(d, up):0.00}, {Vector3.Dot(d, forward):0.00}) m, {(t.Pos() - camera).magnitude:0.00} m, " +
                           $"layer {t.gameObject.layer}, {(t.gameObject.activeInHierarchy ? "active" : "inactive")}, {renderers} renderers; ");
             }
             return sb.ToString();

@@ -1,4 +1,4 @@
-CustomAvatars 0.8.1 for After the Fall
+CustomAvatars 0.9.1 for After the Fall
 ======================================
 
 Wear your own avatar in After the Fall: in the hub mirror, and when you look down in first
@@ -59,6 +59,10 @@ mod gets only the hello, and the game drops it unread. AI companions are never c
 To switch networking off, set
     net = off
 in settings.txt.
+
+Since 0.9.1 other mods can send a few small messages through the same connection. StayPutVR
+uses it for biting. Those messages follow the same rules: nothing in the hub, and nothing while
+a player without the mod is in the session. Players on 0.9.0 or older drop them.
 
 
 Settings

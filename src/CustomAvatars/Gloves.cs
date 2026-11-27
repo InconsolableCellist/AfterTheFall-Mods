@@ -38,6 +38,23 @@ namespace CustomAvatars
         }
 
         private static readonly Dictionary<int, Pair> Pairs = new Dictionary<int, Pair>();
+        private static readonly List<string> FrameLog = new List<string>();
+        private static readonly List<GpuSkinnedPosableHandBehaviour> CandidateHands = new List<GpuSkinnedPosableHandBehaviour>();
+        private static readonly List<GpuSkinnedPosableHandBehaviour> _lastSearch = new List<GpuSkinnedPosableHandBehaviour>();
+        private static readonly Dictionary<IntPtr, GpuSkinnedPosableHandBehaviour> PosableOf = new Dictionary<IntPtr, GpuSkinnedPosableHandBehaviour>();
+        private static float _lastHandsTrigger = -100f;
+        private static string _source = "none yet";
+
+        /// <summary>The posable hand under a game HandBehaviour, found once per hand object.</summary>
+        public static GpuSkinnedPosableHandBehaviour Posable(HandBehaviour hb)
+        {
+            if (!Interop.Alive(hb)) return null;
+            if (PosableOf.TryGetValue(hb.Pointer, out var p) && Interop.Alive(p)) return p;
+            try { p = hb.GetComponentInChildren<GpuSkinnedPosableHandBehaviour>(true); } catch { p = null; }
+            if (PosableOf.Count > 32) PosableOf.Clear();
+            PosableOf[hb.Pointer] = p;
+            return Interop.Alive(p) ? p : null;
+        }
         private static Pair _chosen;
         private static float _nextScan = 0.33f;
 
@@ -69,12 +86,15 @@ namespace CustomAvatars
 
         public static Transform RootTransform => _chosen != null && Interop.Alive(_chosen.Root) ? _chosen.Root : null;
 
-        public static float RootY => _chosen != null && Interop.Alive(_chosen.Root) ? _chosen.Root.position.y : float.NaN;
+        public static float RootY => _chosen != null && Interop.Alive(_chosen.Root) ? _chosen.Root.Pos().y : float.NaN;
 
         public static void OnScene()
         {
+            _lastSearch.Clear();
+            Scans.Trigger("hands", "a scene was initialised");
+            _lastHandsTrigger = UnityEngine.Time.realtimeSinceStartup;
             // A third of a second after the body scan, so the two scene-wide searches never land in one frame.
-            _nextScan = UnityEngine.Time.realtimeSinceStartup + 0.33f;
+            _nextScan = Clock.Now + 0.33f;
         }
 
         /// <summary>Once a second from OnUpdate.</summary>
@@ -84,14 +104,39 @@ namespace CustomAvatars
             _nextScan = now + 1f;
             if (!LocalRig.Ready || !Interop.Alive(LocalRig.LeftController) || !Interop.Alive(LocalRig.RightController)) return;
 
-            Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<GpuSkinnedPosableHandBehaviour> all;
-            try { all = Resources.FindObjectsOfTypeAll<GpuSkinnedPosableHandBehaviour>(); }
-            catch (Exception e) { ModLog.Fail("FindObjectsOfTypeAll<GpuSkinnedPosableHandBehaviour>", e); return; }
+            // The local hands come from the game's own links (LocalRig's hand hints: the renderer
+            // switch's hands module or the local pawn's body references). Only when the game names
+            // no hands does a scene-wide search run, through Scans, with back-off. Once the chosen
+            // pair is alive nothing is searched. 0.8.2 searched every second for the whole session.
+            CandidateHands.Clear();
+            var lh = Posable(LocalRig.LeftHandHint);
+            var rh = Posable(LocalRig.RightHandHint);
+            var chosenAlive = _chosen != null && Interop.Alive(_chosen.Left) && Interop.Alive(_chosen.Right);
+            if (lh != null && rh != null) { CandidateHands.Add(lh); CandidateHands.Add(rh); _source = "the game's hand links"; }
+            else if (!chosenAlive)
+            {
+                if (!Scans.Schedule.Wanted("hands") && now - _lastHandsTrigger > 30f) { _lastHandsTrigger = now; Scans.Trigger("hands", "the game names no local hands and none are chosen"); }
+                if (Scans.Due("hands", out var why))
+                {
+                    var t0 = Scans.Start();
+                    Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<GpuSkinnedPosableHandBehaviour> all = null;
+                    try { all = Resources.FindObjectsOfTypeAll<GpuSkinnedPosableHandBehaviour>(); }
+                    catch (Exception e) { ModLog.Fail("FindObjectsOfTypeAll<GpuSkinnedPosableHandBehaviour>", e); }
+                    for (var i = 0; all != null && i < all.Length; i++) CandidateHands.Add(all[i]);
+                    _source = "a scene search";
+                    _lastSearch.Clear();
+                    _lastSearch.AddRange(CandidateHands);
+                    Scans.Done("hands", why, t0, all?.Length ?? 0, false, "candidates for the controller distance test");
+                }
+                else CandidateHands.AddRange(_lastSearch);
+            }
+            else { CandidateHands.Add(_chosen.Left); CandidateHands.Add(_chosen.Right); }
+            if (_chosen != null && chosenAlive && Scans.Schedule.Wanted("hands")) Scans.Schedule.Found("hands");
 
             var seen = new HashSet<int>();
-            for (var i = 0; all != null && i < all.Length; i++)
+            for (var i = 0; i < CandidateHands.Count; i++)
             {
-                var h = all[i];
+                var h = CandidateHands[i];
                 if (!Interop.Alive(h)) continue;
                 try
                 {
@@ -115,8 +160,8 @@ namespace CustomAvatars
             foreach (var kv in Pairs) if (!seen.Contains(kv.Key) || !Interop.Alive(kv.Value.Root)) gone.Add(kv.Key);
             foreach (var id in gone) { if (_chosen == Pairs[id]) Drop("its hands were destroyed"); Pairs.Remove(id); }
 
-            var lc = LocalRig.LeftController.position;
-            var rc = LocalRig.RightController.position;
+            var lc = LocalRig.LeftController.Pos();
+            var rc = LocalRig.RightController.Pos();
             Pair best = null;
             foreach (var p in Pairs.Values)
             {
@@ -126,7 +171,7 @@ namespace CustomAvatars
                 // counting then, or hiding a glove would drop the pair and show it again.
                 var hiddenByUs = p == _chosen && (Hider.IsBlocked(Left) || Hider.IsBlocked(Right));
                 if (!hiddenByUs && (!p.Left.gameObject.activeInHierarchy || !p.Right.gameObject.activeInHierarchy)) continue;
-                var d = 0.5f * ((p.Left.transform.position - lc).magnitude + (p.Right.transform.position - rc).magnitude);
+                var d = 0.5f * ((p.Left.transform.Pos() - lc).magnitude + (p.Right.transform.Pos() - rc).magnitude);
                 p.Last = d;
                 p.Smoothed = float.IsNaN(p.Smoothed) ? d : 0.5f * p.Smoothed + 0.5f * d;
                 if (best == null || p.Smoothed < best.Smoothed) best = p;
@@ -197,6 +242,8 @@ namespace CustomAvatars
                 ModuleLine = "not compared yet";
                 return;
             }
+            var prevLeft = _lastLeft;
+            var prevRight = _lastRight;
             Left = new Glove(p.Left, HB(p.Left), true);
             Right = new Glove(p.Right, HB(p.Right), false);
             _lastLeft = Left;
@@ -205,7 +252,7 @@ namespace CustomAvatars
             SetupLines.Clear();
             ModLog.Section($"{ModLog.Stamp} local gloves");
             ModLog.Line($"- hands layer {HandLayer} ({LocalRig.LayerName(HandLayer)}) on `{Interop.ScenePath(p.Left.transform)}`; right hand layer {p.Right.gameObject.layer}; " +
-                        $"hand object scale left {p.Left.transform.lossyScale.y:0.###}, right {p.Right.transform.lossyScale.y:0.###}");
+                        $"hand object scale left {p.Left.transform.Lossy().y:0.###}, right {p.Right.transform.Lossy().y:0.###}");
             ModLog.Line($"- {LocalRig.RendererLine}");
             foreach (var g in new[] { Left, Right })
             {
@@ -214,7 +261,14 @@ namespace CustomAvatars
                 catch (Exception e) { ModLog.Fail($"setting up the {g.Label}", e); log.Add($"{g.Label}: setup threw {e.GetType().Name}: {e.Message}"); }
                 foreach (var l in log) { ModLog.Line("- " + l); SetupLines.Add(l); }
             }
-            _chosenAt = Time.realtimeSinceStartup;
+            // New hand objects (a new scene) run the same game code as the ones before, so the
+            // space and mirroring decided on those hold for these too: they are taken over instead
+            // of being decided again (0.8.2 failed a fresh decision in the hub after 1201 checks).
+            var adopted = new List<string>();
+            if (prevLeft != null && prevLeft.SpaceDecided && prevLeft.LayoutOk && Left.LayoutOk && prevLeft.Count == Left.Count) Left.CopyDecisions(prevLeft, adopted);
+            if (prevRight != null && prevRight.SpaceDecided && prevRight.LayoutOk && Right.LayoutOk && prevRight.Count == Right.Count) Right.CopyDecisions(prevRight, adopted);
+            foreach (var l in adopted) { ModLog.Line($"- {ModLog.Stamp} local gloves (taken over from the previous hand objects): {l}"); SetupLines.Add(l); }
+            _chosenAt = Clock.Now;
             _controllerVotes.Clear();
             MirrorAxisLine = "not decided yet";
             ModuleAgrees = false;
@@ -236,8 +290,8 @@ namespace CustomAvatars
             if (Left == null || Right == null || (Left.MirrorDecided && Right.MirrorDecided)) return;
             if (!Interop.Alive(LocalRig.LeftController) || !Interop.Alive(LocalRig.RightController) || !Left.Alive || !Right.Alive) return;
             if (Holding(Left) == true || Holding(Right) == true) return;
-            var axis = GloveMath.ControllerMirrorAxis(Glove.ToM4(LocalRig.LeftController.localToWorldMatrix), Glove.ToM4(Left.Tr.localToWorldMatrix),
-                                                      Glove.ToM4(LocalRig.RightController.localToWorldMatrix), Glove.ToM4(Right.Tr.localToWorldMatrix), out var evidence);
+            var axis = GloveMath.ControllerMirrorAxis(Glove.ToM4(LocalRig.LeftController.L2W()), Glove.ToM4(Left.Tr.L2W()),
+                                                      Glove.ToM4(LocalRig.RightController.L2W()), Glove.ToM4(Right.Tr.L2W()), out var evidence);
             _controllerVotes.TryGetValue(axis, out var n);
             _controllerVotes[axis] = n + 1;
             if (evidence != _lastControllerEvidence && _controllerVotes.Count < 6) ModLog.Line($"- {ModLog.Stamp} mirror axis from the controllers: {(axis >= 0 ? "xyz"[axis].ToString() : "none")}; {evidence}");
@@ -267,7 +321,7 @@ namespace CustomAvatars
         private static void DecideMirror(List<string> log)
         {
             if (Left == null || Right == null || (Left.MirrorDecided && Right.MirrorDecided)) return;
-            var waited = Time.realtimeSinceStartup - _chosenAt;
+            var waited = Clock.Now - _chosenAt;
             foreach (var g in new[] { Left, Right })
                 if (!g.MirrorDecided && !g.LayoutOk) g.SetMirror(-1, true, $"{g.Label}: no finger layout ({g.FingersWhy}), so no handedness to check; the arm follows the hand object", log);
             if (Left.MirrorDecided && Right.MirrorDecided) return;
@@ -362,10 +416,12 @@ namespace CustomAvatars
         public static void Update()
         {
             if (Left == null || Right == null) return;
-            var now = Time.realtimeSinceStartup;
-            var log = new List<string>();
-            foreach (var g in new[] { Left, Right })
+            var now = Clock.Now;
+            var log = FrameLog;
+            log.Clear();
+            for (var k = 0; k < 2; k++)
             {
+                var g = k == 0 ? Left : Right;
                 if (!g.Alive) continue;
                 try
                 {
@@ -381,8 +437,11 @@ namespace CustomAvatars
             // One decision of the matrices' space holds for both hands.
             if (Left.SpaceDecided && !Right.SpaceDecided) Right.AdoptSpace(Left.Space, "left glove", log);
             else if (Right.SpaceDecided && !Left.SpaceDecided) Left.AdoptSpace(Right.Space, "right glove", log);
-            try { DecideMirror(log); }
-            catch (Exception e) { ModLog.Fail("deciding the gloves' mirroring", e); }
+            if (!Left.MirrorDecided || !Right.MirrorDecided)
+            {
+                try { DecideMirror(log); }
+                catch (Exception e) { ModLog.Fail("deciding the gloves' mirroring", e); }
+            }
             foreach (var l in log) { ModLog.Line($"- {ModLog.Stamp} {l}"); SetupLines.Add(l); }
         }
 
@@ -406,6 +465,7 @@ namespace CustomAvatars
         {
             var sb = new StringBuilder();
             sb.AppendLine($"- now: {DecisionLine}");
+            sb.AppendLine($"- the candidate hands came from {_source}");
             sb.AppendLine($"- cross-check with the game's body module: {ModuleLine}");
             sb.AppendLine($"- layers: hands {HandLayer} ({LocalRig.LayerName(HandLayer)}); {LocalRig.RendererLine}");
             foreach (var g in new[] { Left, Right })

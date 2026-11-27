@@ -38,7 +38,9 @@ namespace CustomAvatars.Net
     /// <summary>Packets and bytes per message type, out and in.</summary>
     public sealed class NetCounters
     {
-        public readonly long[] PacketsOut = new long[8], BytesOut = new long[8], PacketsIn = new long[8], BytesIn = new long[8];
+        /// <summary>Indexed by the type's value, which is below 32 (Extension is 24).</summary>
+        public const int Slots = 32;
+        public readonly long[] PacketsOut = new long[Slots], BytesOut = new long[Slots], PacketsIn = new long[Slots], BytesIn = new long[Slots];
         public long Dropped;
         public void Out(NetProtocol.Type t, int bytes) { PacketsOut[(int)t]++; BytesOut[(int)t] += bytes; }
         public void In(NetProtocol.Type t, int bytes) { PacketsIn[(int)t]++; BytesIn[(int)t] += bytes; }
@@ -50,8 +52,8 @@ namespace CustomAvatars.Net
         public NetCounters Copy()
         {
             var c = new NetCounters { Dropped = Dropped };
-            Array.Copy(PacketsOut, c.PacketsOut, 8); Array.Copy(BytesOut, c.BytesOut, 8);
-            Array.Copy(PacketsIn, c.PacketsIn, 8); Array.Copy(BytesIn, c.BytesIn, 8);
+            Array.Copy(PacketsOut, c.PacketsOut, Slots); Array.Copy(BytesOut, c.BytesOut, Slots);
+            Array.Copy(PacketsIn, c.PacketsIn, Slots); Array.Copy(BytesIn, c.BytesIn, Slots);
             return c;
         }
 
@@ -114,6 +116,8 @@ namespace CustomAvatars.Net
         public Action<int> AnnounceChanged = _ => { };
         /// <summary>The local file name for a sha256, or null when no file in the Avatars folder has it.</summary>
         public Func<byte[], string> FileForHash = _ => null;
+        /// <summary>(from host, channel, data): an extension packet for this player or for everyone, from a player who completed the handshake.</summary>
+        public Action<int, byte, byte[]> ExtensionReceived = (_, _, _) => { };
 
         public string GateLine { get; private set; } = "not evaluated yet";
         public string SelfTestLine { get; private set; } = "not run";
@@ -308,6 +312,42 @@ namespace CustomAvatars.Net
             if (Send(NetProtocol.Type.Goodbye, p, now)) Log($"goodbye sent ({why})");
         }
 
+        // ------------------------------------------------------------------ extension packets (0.9.1)
+
+        /// <summary>The <c>toHost</c> of <see cref="SendExtension"/> that means every player.</summary>
+        public const int Everyone = int.MinValue;
+        /// <summary>Extension packets allowed per second, all channels together. Below NetLimits' 4, so a busy caller is refused here and never stops the session.</summary>
+        public const int ExtensionPerSecond = 3;
+        private readonly Queue<float> _extensionTimes = new Queue<float>();
+        public long ExtensionsSent, ExtensionsRefused, ExtensionsReceived;
+
+        /// <summary>
+        /// One extension packet for another mod, to one player who completed the handshake
+        /// (<paramref name="toHost"/>) or to all of them (<see cref="Everyone"/>). The carrier is a
+        /// broadcast either way: the packet names the player it is for by handshake nonce, and the
+        /// others drop it. Goes through the same gate and limits as every other packet. Returns false,
+        /// with the reason, when it was not sent.
+        /// </summary>
+        public bool SendExtension(byte channel, int toHost, byte[] data, float now, out string why)
+        {
+            why = "";
+            if (data != null && data.Length > NetProtocol.MaxExtensionData) { why = $"{data.Length} bytes is over the {NetProtocol.MaxExtensionData} byte limit"; ExtensionsRefused++; return false; }
+            uint to = 0;
+            if (toHost != Everyone)
+            {
+                if (!Hs.Peers.TryGetValue(toHost, out var p) || !p.Complete) { why = $"player {Short(toHost)} has not completed the handshake"; ExtensionsRefused++; return false; }
+                to = p.Nonce;
+            }
+            if (!NetGate.Allows(Gate, NetProtocol.Type.Extension, Hs.IsComplete, out why)) { ExtensionsRefused++; return false; }
+            while (_extensionTimes.Count > 0 && now - _extensionTimes.Peek() >= 1f) _extensionTimes.Dequeue();
+            if (_extensionTimes.Count >= ExtensionPerSecond) { why = $"more than {ExtensionPerSecond} extension packets in one second"; ExtensionsRefused++; return false; }
+            var packet = NetProtocol.Encode(new NetProtocol.Extension { Channel = channel, ToNonce = to, Data = data ?? Array.Empty<byte>() });
+            if (!Send(NetProtocol.Type.Extension, packet, now)) { why = Gate.Stopped ? $"stopped: {Gate.StopReason}" : "the send was refused"; ExtensionsRefused++; return false; }
+            _extensionTimes.Enqueue(now);
+            ExtensionsSent++;
+            return true;
+        }
+
         /// <summary>A new scene or connection, a new session: peers, handshake, the self-test and an automatic stop start over; the announce stays.</summary>
         public void Reset(string why)
         {
@@ -432,6 +472,15 @@ namespace CustomAvatars.Net
             }
 
             if (!Hs.IsComplete(from)) { Drop($"a {type} from {Short(from)} before the handshake completed"); return; }
+
+            if (m is NetProtocol.Extension ext)
+            {
+                if (ext.ToNonce != 0 && ext.ToNonce != Hs.OurNonce) return;   // for another player
+                ExtensionsReceived++;
+                try { ExtensionReceived(from, ext.Channel, ext.Data); }
+                catch (Exception e) { Log($"an extension handler for channel {ext.Channel} threw {e.GetType().Name}: {e.Message}"); }
+                return;
+            }
 
             if (m is NetProtocol.AnnounceAck ack)
             {

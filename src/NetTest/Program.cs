@@ -135,6 +135,8 @@ namespace AtfNetTest
                 ("face", NetProtocol.Encode(face)),
                 ("goodbye", NetProtocol.Encode(new NetProtocol.Goodbye { Reason = 3 })),
                 ("echo", NetProtocol.Encode(new NetProtocol.Echo { Nonce = 99, SentMs = 123456 })),
+                ("extension", NetProtocol.Encode(new NetProtocol.Extension { Channel = 1, ToNonce = 0x0A0B0C0D, Data = new byte[] { 1, 2, 3, 250 } })),
+                ("extension, full", NetProtocol.Encode(new NetProtocol.Extension { Channel = 255, ToNonce = 0, Data = Enumerable.Range(0, NetProtocol.MaxExtensionData).Select(i => (byte)i).ToArray() })),
             };
         }
 
@@ -636,6 +638,128 @@ namespace AtfNetTest
             Check(ec.ServerSends == 0 && lead.S.CarrierUsable == true && lead.S.SelfTestLine.StartsWith("passed to the server only") && !lead.S.Gate.Stopped, $"another client on the server: no reply, server leg passed, nothing stops ({lead.S.SelfTestLine.Substring(0, 40)}..)");
         }
 
+        // ------------------------------------------------------------------ 0.9.0
+
+        private static void Searches()
+        {
+            Console.WriteLine("\n== scene search schedule");
+            var s = new CustomAvatars.ScanSchedule();
+            long frame = 0;
+            float now = 0f;
+            Check(!s.Due("bodies", now, ++frame, out _), "nothing runs before a trigger");
+            s.Trigger("bodies", "scene", now);
+            s.Trigger("hands", "scene", now);
+            Check(s.Due("bodies", now, ++frame, out var why) && why == "scene", "a trigger runs at once, with its reason");
+            Check(!s.Due("hands", now, frame, out _), "a second search in the same frame waits");
+            Check(s.Due("hands", now, ++frame, out _), "and runs in the next frame");
+            s.Found("hands");
+            Check(!s.Due("hands", now + 100f, ++frame, out _), "a search that found its object does not run again");
+
+            // Back-off while nothing is found.
+            var times = new List<float>();
+            for (var i = 0; i < 20000 && times.Count < 12; i++)
+            {
+                now += 0.05f;
+                if (s.Due("bodies", now, ++frame, out _)) { times.Add(now); if (!s.NotFound("bodies", now)) break; }
+            }
+            var gaps = new List<float>();
+            for (var i = 1; i < times.Count; i++) gaps.Add(times[i] - times[i - 1]);
+            Check(gaps.Count >= 6 && gaps[0] < 0.6f && gaps[1] > 0.9f && gaps[2] > 1.9f && gaps[5] > 14f, $"the gaps grow: {string.Join(", ", gaps.ConvertAll(g => g.ToString("0.0")))} s");
+            Check(times.Count + 1 == s.GiveUpAfter && !s.Wanted("bodies"), $"after {s.GiveUpAfter} empty runs (one before the loop) it gives up until the next trigger ({times.Count} runs in {times[times.Count - 1]:0} s)");
+            s.Trigger("bodies", "F3", now);
+            Check(s.Due("bodies", now, ++frame, out var w2) && w2 == "F3", "a new trigger starts again at once");
+
+            // Steady state: no search at all over ten minutes once everything is found.
+            var steady = new CustomAvatars.ScanSchedule();
+            foreach (var n in new[] { "bodies", "hands", "mirrors", "play space", "local renderer" }) steady.Trigger(n, "scene", 0f);
+            var runs = 0;
+            for (var t = 0f; t < 600f; t += 1f / 120f)
+            {
+                frame++;
+                foreach (var n in new[] { "bodies", "hands", "mirrors", "play space", "local renderer" })
+                    if (steady.Due(n, t, frame, out _)) { runs++; steady.Found(n); }
+            }
+            Check(runs == 5, $"ten minutes at 120 Hz with everything found: {runs} searches in all, one per kind after the scene trigger");
+        }
+
+        // ------------------------------------------------------------------ extension packets (0.9.1)
+
+        private static void Extensions()
+        {
+            Console.WriteLine("\n== extension packets");
+            var x = NetProtocol.Decode(NetProtocol.Encode(new NetProtocol.Extension { Channel = 1, ToNonce = 0x0A0B0C0D, Data = new byte[] { 1, 2, 3, 250 } }), FaceCodec.Table.Length, out _) as NetProtocol.Extension;
+            Check(x != null && x.Channel == 1 && x.ToNonce == 0x0A0B0C0D && x.Data.SequenceEqual(new byte[] { 1, 2, 3, 250 }), "extension round trip");
+            var empty = NetProtocol.Decode(NetProtocol.Encode(new NetProtocol.Extension { Channel = 9 }), FaceCodec.Table.Length, out _) as NetProtocol.Extension;
+            Check(empty != null && empty.Data.Length == 0, "an extension with no data round trips");
+            Check(NetProtocol.Encode(new NetProtocol.Extension { Data = new byte[NetProtocol.MaxExtensionData + 1] }) == null, $"more than {NetProtocol.MaxExtensionData} bytes does not encode");
+            var forged = NetProtocol.Encode(new NetProtocol.Extension { Data = new byte[4] });
+            forged[9] = NetProtocol.MaxExtensionData + 1;   // the length byte claims more than the limit
+            Check(NetProtocol.Decode(forged, FaceCodec.Table.Length, out _) == null, "a length byte over the limit is refused");
+            var future = NetProtocol.Encode(new NetProtocol.Goodbye { Reason = 1 });
+            future[3] = 8;
+            var futureDecoded = NetProtocol.Decode(future, FaceCodec.Table.Length, out var fw);
+            Check(NetProtocol.Peek(future) == 0 && futureDecoded == null, $"a kind this version does not know is dropped by Peek, as 0.9.0 drops kind 24 ({fw})");
+
+            var net = new FakeNet(40);
+            var a = net.Add(201, true); var b = net.Add(202, true); var c = net.Add(203, true);
+            net.Session();
+            var got = new Dictionary<Node, List<(int from, byte ch, byte[] d)>>();
+            foreach (var n in new[] { a, b, c }) { var list = new List<(int, byte, byte[])>(); got[n] = list; n.S.ExtensionReceived = (f, ch, d) => list.Add((f, ch, d)); }
+            Check(!a.S.SendExtension(1, 202, new byte[] { 1 }, net.Now, out var early), $"before the handshake an extension is refused ({early})");
+            net.Run(20f);
+            Check(a.S.SendExtension(1, 202, new byte[] { 7, 8 }, net.Now, out var w1), $"after the handshake an extension to one player is sent ({w1})");
+            net.Run(1f);
+            Check(got[b].Count == 1 && got[b][0].from == 201 && got[b][0].ch == 1 && got[b][0].d.SequenceEqual(new byte[] { 7, 8 }), "the player it is for receives it with the sender's host, the channel and the data");
+            Check(got[c].Count == 0, "the third player, whom it is not for, drops it (the carrier is a broadcast)");
+            Check(c.Received.Contains(NetProtocol.Type.Extension), "the third player did receive the packet on the wire");
+            Check(a.S.SendExtension(2, NetSession.Everyone, new byte[] { 9 }, net.Now, out _), "an extension to everyone is sent");
+            net.Run(1f);
+            Check(got[b].Count == 2 && got[c].Count == 1 && got[a].Count == 0, "everyone else receives it, the sender does not");
+
+            // The rate limit refuses, it does not stop the session.
+            var sent = 0;
+            for (var i = 0; i < 6; i++) if (a.S.SendExtension(1, NetSession.Everyone, new byte[] { (byte)i }, net.Now, out _)) sent++;
+            Check(sent == NetSession.ExtensionPerSecond && !a.S.Gate.Stopped, $"{sent} of 6 extensions in one instant go out (limit {NetSession.ExtensionPerSecond} a second) and the session is not stopped");
+            net.Run(1.1f);
+            Check(a.S.SendExtension(1, NetSession.Everyone, new byte[] { 1 }, net.Now, out _), "a second later extensions go out again");
+            Check(!a.S.SendExtension(1, 999, new byte[] { 1 }, net.Now, out var unknown), $"to a host that is not a completed peer: refused ({unknown})");
+            Check(!a.S.SendExtension(1, 202, new byte[NetProtocol.MaxExtensionData + 1], net.Now, out var big), $"too much data: refused ({big})");
+
+            // A handler that throws is logged and the session carries on.
+            b.S.ExtensionReceived = (_, _, _) => throw new InvalidOperationException("handler bug");
+            net.Run(1.1f);
+            a.S.SendExtension(1, 202, new byte[] { 1 }, net.Now, out _);
+            net.Run(1f);
+            Check(!b.S.Gate.Stopped && b.Log.Any(l => l.Contains("extension handler for channel 1 threw")), "a handler that throws is logged and does not stop the receiver");
+
+            // A player without the mod in the session: only hellos, so no extension.
+            var m = new FakeNet(41);
+            var p = m.Add(301, true); var q = m.Add(302, true); var v = m.Add(303, false);
+            m.Session();
+            m.Run(20f);
+            Check(!p.S.SendExtension(1, 302, new byte[] { 1 }, m.Now, out var vw) && vw.Contains("handshake"), $"with a player without the mod in the session, no extension is sent ({vw})");
+            Check(!v.Received.Contains(NetProtocol.Type.Extension), "and the player without the mod never receives one");
+
+            // The hub: nothing.
+            a.S.Gate.HubState = "Connected";
+            Check(!a.S.SendExtension(1, 202, new byte[] { 1 }, net.Now, out var hub) && hub.Contains("hub"), $"in the hub, no extension ({hub})");
+            a.S.Gate.HubState = "None";
+
+            // Forged: an extension from a player who has not completed the handshake is dropped.
+            var r = new FakeNet(42);
+            var r1 = r.Add(401, true); var r2 = r.Add(402, true);
+            r.Session();
+            var rgot = 0;
+            r1.S.ExtensionReceived = (_, _, _) => rgot++;
+            r1.S.OnPacket(402, NetProtocol.Encode(new NetProtocol.Extension { Channel = 1, Data = new byte[] { 1 } }), 0.01f);
+            Check(rgot == 0, "an extension from a player before the handshake completed is dropped");
+            r.Run(20f);
+            r1.S.OnPacket(402, NetProtocol.Encode(new NetProtocol.Extension { Channel = 1, ToNonce = r1.S.Hs.OurNonce ^ 0x55u, Data = new byte[] { 1 } }), r.Now);
+            Check(rgot == 0, "an extension naming another player's nonce is dropped");
+            r1.S.OnPacket(402, NetProtocol.Encode(new NetProtocol.Extension { Channel = 1, ToNonce = r1.S.Hs.OurNonce, Data = new byte[] { 1 } }), r.Now);
+            Check(rgot == 1, "one naming ours is delivered");
+        }
+
         public static int Main()
         {
             try
@@ -650,6 +774,8 @@ namespace AtfNetTest
                 BodyMapping();
                 FaceConditions();
                 EarlyHelloAndVersion();
+                Searches();
+                Extensions();
             }
             catch (Exception e) { _failed++; Console.WriteLine($"FAIL  unexpected {e}"); }
             Console.WriteLine($"\n{_passed} passed, {_failed} failed");

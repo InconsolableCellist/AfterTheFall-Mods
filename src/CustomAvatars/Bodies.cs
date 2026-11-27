@@ -55,6 +55,7 @@ namespace CustomAvatars
         public static readonly List<TrackedBody> List = new List<TrackedBody>();
         private static readonly Dictionary<int, TrackedBody> ById = new Dictionary<int, TrackedBody>();
         private static readonly HashSet<int> SeenThisScan = new HashSet<int>();
+        private static readonly List<PlayerBodyBehaviour> _searched = new List<PlayerBodyBehaviour>();
         private static readonly Dictionary<string, BoneTable> Rigs = new Dictionary<string, BoneTable>();
 
         private static int _numbered;
@@ -82,17 +83,53 @@ namespace CustomAvatars
             }
         }
 
+        private static readonly List<PlayerBodyBehaviour> Sources = new List<PlayerBodyBehaviour>();
+        private static int _hintUsed = -1;   // -1 not decided yet, 0 no hint (search), 1 hint, 2 avatar off
+
+        /// <summary>
+        /// Once a second: the bodies the mod has a use for, by reference, not by searching the
+        /// scene. Your own body comes from the game's local renderer switch (LocalRig.BodyHint),
+        /// the other players' from the host side of the session (NetSync.PeerBodies: each
+        /// player's pawn names its body), and only those who completed the handshake and announced
+        /// an avatar whose file is here are taken. Only when your avatar is on and the game names no
+        /// local body does a scene-wide search run (through <see cref="Scans"/>: after a scene was
+        /// initialised, F3 or the hint going away, with back-off). 0.8.2 searched every second.
+        /// </summary>
         public static void Scan(Camera cam)
         {
-            Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<PlayerBodyBehaviour> all;
-            try { all = Resources.FindObjectsOfTypeAll<PlayerBodyBehaviour>(); }
-            catch (Exception e) { ModLog.Fail("FindObjectsOfTypeAll<PlayerBodyBehaviour>", e); return; }
+            var enabled = Settings.Current.Enabled;
+            Sources.Clear();
+            var hint = LocalRig.BodyHint;
+            if (enabled && Interop.Alive(hint)) Sources.Add(hint);
+            foreach (var kv in Net.NetSync.PeerBodies)
+                if (Interop.Alive(kv.Value) && Net.NetSync.WantsBody(kv.Key)) Sources.Add(kv.Value);
+
+            var hintNow = enabled && Interop.Alive(hint);
+            var state = !enabled ? 2 : hintNow ? 1 : 0;
+            if (state != _hintUsed)
+            {
+                _hintUsed = state;
+                BodyLine($"- {ModLog.Stamp} bodies: your body {(hintNow ? "comes from the game's renderer switch; no scene search" : enabled ? "is not named by the game; a search looks for it" : "is not needed (your avatar is off)")}");
+                if (!hintNow && enabled) Scans.Trigger("bodies", "the game names no local body");
+            }
+            if (enabled && !hintNow && Scans.Due("bodies", out var why))
+            {
+                var t0 = Scans.Start();
+                Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<PlayerBodyBehaviour> all = null;
+                try { all = Resources.FindObjectsOfTypeAll<PlayerBodyBehaviour>(); }
+                catch (Exception e) { ModLog.Fail("FindObjectsOfTypeAll<PlayerBodyBehaviour>", e); }
+                var n = all?.Length ?? 0;
+                for (var i = 0; i < n; i++) if (Interop.Alive(all[i])) Sources.Add(all[i]);
+                _searched.Clear();
+                for (var i = 0; i < n; i++) if (Interop.Alive(all[i])) _searched.Add(all[i]);
+                Scans.Done("bodies", why, t0, n, false, "searching until the game names the local body");
+            }
+            else if (enabled && !hintNow) foreach (var b in _searched) if (Interop.Alive(b)) Sources.Add(b);
 
             SeenThisScan.Clear();
-            var count = all == null ? 0 : all.Length;
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < Sources.Count; i++)
             {
-                var body = all[i];
+                var body = Sources[i];
                 if (!Interop.Alive(body)) continue;
                 try
                 {
@@ -100,7 +137,7 @@ namespace CustomAvatars
                     var scene = go.scene;
                     if (!scene.IsValid() || string.IsNullOrEmpty(scene.name)) continue;   // a prefab or pooled asset
                     var id = body.GetInstanceID();
-                    SeenThisScan.Add(id);
+                    if (!SeenThisScan.Add(id)) continue;
                     if (!ById.TryGetValue(id, out var t))
                     {
                         t = new TrackedBody { Body = body, Go = go, Tr = body.transform, Id = id, Number = ++_numbered, Name = go.name };
@@ -124,8 +161,9 @@ namespace CustomAvatars
             {
                 var t = List[i];
                 if (SeenThisScan.Contains(t.Id) && Interop.Alive(t.Body)) continue;
-                if (t.Avatar != null) DestroyAvatar(t, "its body was destroyed");
-                BodyLine($"- {ModLog.Stamp} body {t.Label} is gone (destroyed or unloaded)");
+                var dead = !Interop.Alive(t.Body);
+                if (t.Avatar != null) DestroyAvatar(t, dead ? "its body was destroyed" : "the mod no longer has a use for this body");
+                BodyLine($"- {ModLog.Stamp} body {t.Label} {(dead ? "is gone (destroyed or unloaded)" : "is no longer tracked")}");
                 ById.Remove(t.Id);
                 List.RemoveAt(i);
                 if (Local == t) Local = null;
@@ -171,8 +209,8 @@ namespace CustomAvatars
             t.HeadToCamera = float.NaN;
             if (Interop.Alive(cam))
             {
-                var camPos = cam.transform.position;
-                var root = t.Tr.position;
+                var camPos = cam.transform.Pos();
+                var root = t.Tr.Pos();
                 t.Horizontal = new Vector2(root.x - camPos.x, root.z - camPos.z).magnitude;
                 if (t.Initialized && t.HeadIndex >= 0)
                 {
@@ -230,6 +268,13 @@ namespace CustomAvatars
 
         private static void DecideLocal()
         {
+            // The game's own renderer switch names your body: that settles it.
+            var hint = LocalRig.BodyHint;
+            if (Settings.Current.Enabled && Interop.Alive(hint) && ById.TryGetValue(hint.GetInstanceID(), out var named))
+            {
+                Decide(named, "named by the game's local renderer switch", null);
+                return;
+            }
             var radius = Settings.Current.LocalHeadRadius;
             var current = Local != null && Interop.Alive(Local.Body) && ById.ContainsKey(Local.Id) && !NotMine(Local) ? Local : null;
 
@@ -548,6 +593,8 @@ namespace CustomAvatars
 
         public static void OnScene()
         {
+            _searched.Clear();
+            _hintUsed = -1;
             _bodyLines = 0;
         }
 

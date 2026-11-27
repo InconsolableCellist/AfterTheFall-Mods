@@ -32,7 +32,7 @@ namespace CustomAvatars
         public CustomAvatars.Face.FaceSettings Face = new CustomAvatars.Face.FaceSettings();
 
         // ---- the advanced section
-        public bool FirstPerson = true;
+        public bool FirstPerson = true;   // fixed since 0.8.2 (no key): F3 is the only switch
         public float Scale = 1f;
         public bool SpringBones = true;
         public bool MirrorCorrection = true;
@@ -76,7 +76,7 @@ namespace CustomAvatars
 
         private string DescribeBody() =>
             $"avatar={Avatar}, enabled={OnOff(Enabled)}, overlay={OnOff(Overlay)}, net={OnOff(Net)}, hand_fit={F(HandFitAmount)}, first_person_body={FirstPersonBody.ToString().ToLowerInvariant()}, " +
-            $"first_person={OnOff(FirstPerson)}, scale={F(Scale)}, spring_bones={OnOff(SpringBones)}, mirror_correction={OnOff(MirrorCorrection)}, hide_gloves={OnOff(HideGloves)}, finger_pose={OnOff(FingerPose)}, hide_head={OnOff(HideHead)}, " +
+            $"scale={F(Scale)}, spring_bones={OnOff(SpringBones)}, mirror_correction={OnOff(MirrorCorrection)}, hide_gloves={OnOff(HideGloves)}, finger_pose={OnOff(FingerPose)}, hide_head={OnOff(HideHead)}, " +
             $"tpose_rebind={OnOff(TposeRebind)}, player_outline={OthersOutline.ToString().ToLowerInvariant()}, detail_distance={F(OthersDetailDistance)}, update_when_offscreen={OnOff(UpdateWhenOffscreen)}, " +
             $"net_face_hz={NetFaceHz}, net_selftest={OnOff(NetSelfTest)}, net_rearm={OnOff(NetRearm)}, log_verbose={OnOff(LogVerbose)}, overlay_detail={OnOff(OverlayDetail)}";
 
@@ -137,9 +137,6 @@ first_person_body = full
 # Advanced: normally leave these alone.
 # ---------------------------------------------------------------------------------------------
 
-# Show your avatar in first person at all (on or off). Off leaves only the mirror.
-first_person = on
-
 # Extra size factor on top of matching the avatar's head height to the game body's (1 = none).
 scale = 1
 
@@ -196,7 +193,7 @@ overlay_detail = off
         {
             "targets", "others", "others_max_files", "others_max_avatars", "others_hide_vanilla", "others_update_when_offscreen",
             "net_loopback", "render_callback", "hide_vanilla", "local_head_radius", "hand_roll", "forearm_twist", "onnr",
-            "build_budget_ms", "fp_keep_weight", "hand_anchor", "arm_stretch", "hand_lock", "hand_reach_slack", "settings_version",
+            "build_budget_ms", "fp_keep_weight", "hand_anchor", "arm_stretch", "hand_lock", "hand_reach_slack", "settings_version", "first_person",
         };
 
         /// <summary>Returns true when the settings changed.</summary>
@@ -374,7 +371,6 @@ overlay_detail = off
                         else if (lower == "full") s.FirstPersonBody = FirstPersonBody.Full;
                         else problems.Add($"first_person_body `{value}` is not arms, limbs or full; using full");
                         break;
-                    case "first_person": s.FirstPerson = Bool(value, true, key, problems); break;
                     case "scale": s.Scale = Float(value, s.Scale, 0.1f, 10f, key, problems); break;
                     case "spring_bones": s.SpringBones = Bool(value, true, key, problems); break;
                     case "mirror_correction": s.MirrorCorrection = Bool(value, true, key, problems); break;

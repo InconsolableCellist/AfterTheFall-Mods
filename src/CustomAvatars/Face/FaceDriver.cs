@@ -222,9 +222,9 @@ namespace CustomAvatars.Face
         public bool HeadHidden()
         {
             if (!Interop.Alive(_head) || !Model.Alive) return false;
-            var root = Model.Nodes[0].lossyScale.magnitude;
+            var root = Model.Nodes[0].Lossy().magnitude;
             if (root < 1e-9f) return true;
-            return _head.lossyScale.magnitude / root < 0.05f * _headRestScale;
+            return _head.Lossy().magnitude / root < 0.05f * _headRestScale;
         }
 
         /// <summary>
@@ -290,7 +290,7 @@ namespace CustomAvatars.Face
                     eye.Offset = Quaternion.Slerp(eye.Offset, wanted, k);
                     if (!tracking && Quaternion.Angle(eye.Offset, Quaternion.identity) < 0.05f) eye.Offset = Quaternion.identity;
                     else still = false;
-                    try { eye.T.localRotation = eye.Offset * eye.Rest; } catch { }
+                    try { eye.T.SetLRot(eye.Offset * eye.Rest); } catch { }
                 }
             }
             _settled = !tracking && still;

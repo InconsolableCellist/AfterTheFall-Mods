@@ -108,7 +108,7 @@ namespace CustomAvatars
 
         private static void Start()
         {
-            _nextSearch = UnityEngine.Time.realtimeSinceStartup + SearchInterval;
+            _nextSearch = Clock.Now + SearchInterval;
             string path;
             string note;
             try

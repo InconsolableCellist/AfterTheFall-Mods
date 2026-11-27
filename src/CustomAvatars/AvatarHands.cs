@@ -67,7 +67,7 @@ namespace CustomAvatars
         {
             _label = label;
             _root = root;
-            _restRootScale = Math.Max(1e-6f, root.lossyScale.y);
+            _restRootScale = Math.Max(1e-6f, root.Lossy().y);
         }
 
         /// <summary>Must be called while the avatar stands at rest at the origin.</summary>
@@ -86,7 +86,7 @@ namespace CustomAvatars
             var side = isLeft ? "Left" : "Right";
             var s = new Side { IsLeft = isLeft, Name = side, Hand = model.Bone(side + "Hand") };
             if (s.Hand == null) { s.Line = "no hand bone"; return s; }
-            s.HandRestScale = s.Hand.localScale;
+            s.HandRestScale = s.Hand.LScale();
             var found = new List<string>();
             for (var f = 0; f < 5; f++)
             {
@@ -100,15 +100,15 @@ namespace CustomAvatars
                 s.Fingers[f] = chain.ToArray();
                 found.Add($"{Glove.FingerNames[f]} {chain.Count}");
             }
-            if (!Frame(s.Hand.position, s.Fingers, out var frame, out var grip))
+            if (!Frame(s.Hand.Pos(), s.Fingers, out var frame, out var grip))
             {
                 s.Line = $"no hand frame (needs the index and middle finger bases and the little or ring base); fingers found: {(found.Count == 0 ? "none" : string.Join(", ", found))}";
                 return s;
             }
             var inv = Quaternion.Inverse(frame);
-            s.HandInFrame = inv * s.Hand.rotation;
-            s.GripInFrame = inv * (grip - s.Hand.position) / _restRootScale;
-            s.RestWristToMiddle = (s.Fingers[2][0].position - s.Hand.position).magnitude / _restRootScale;
+            s.HandInFrame = inv * s.Hand.Rot();
+            s.GripInFrame = inv * (grip - s.Hand.Pos()) / _restRootScale;
+            s.RestWristToMiddle = (s.Fingers[2][0].Pos() - s.Hand.Pos()).magnitude / _restRootScale;
             for (var f = 0; f < 5; f++)
             {
                 var c = s.Fingers[f];
@@ -117,8 +117,8 @@ namespace CustomAvatars
                 s.RestDir[f] = new Vector3[c.Length];
                 for (var j = 0; j < c.Length; j++)
                 {
-                    s.RestInFrame[f][j] = inv * c[j].rotation;
-                    var d = j + 1 < c.Length ? c[j + 1].position - c[j].position : c[j].position - (j > 0 ? c[j - 1].position : s.Hand.position);
+                    s.RestInFrame[f][j] = inv * c[j].Rot();
+                    var d = j + 1 < c.Length ? c[j + 1].Pos() - c[j].Pos() : c[j].Pos() - (j > 0 ? c[j - 1].Pos() : s.Hand.Pos());
                     s.RestDir[f][j] = inv * d;
                 }
             }
@@ -151,13 +151,13 @@ namespace CustomAvatars
             var middle = fingers[2]?[0];
             var outer = fingers[4]?[0] ?? fingers[3]?[0];
             if (index == null || middle == null || outer == null) return false;
-            var f = middle.position - wrist;
-            var a = index.position - outer.position;
+            var f = middle.Pos() - wrist;
+            var a = index.Pos() - outer.Pos();
             var n = Vector3.Cross(f, a);
             if (f.sqrMagnitude < 1e-10f || n.sqrMagnitude < 1e-12f) return false;
             frame = Quaternion.LookRotation(f, n);
             var count = 0;
-            for (var k = 1; k < 5; k++) if (fingers[k] != null) { grip += fingers[k][0].position; count++; }
+            for (var k = 1; k < 5; k++) if (fingers[k] != null) { grip += fingers[k][0].Pos(); count++; }
             grip /= Math.Max(1, count);
             return true;
         }
@@ -182,7 +182,7 @@ namespace CustomAvatars
             if (s == null || s.Hand == null || g == null) return Glove.TargetSource.None;
             var source = g.Target(out var wrist, out var frame, out var grip, out var gloveLength);
             if (source == Glove.TargetSource.None) return source;
-            var rootScale = _root.lossyScale.y;
+            var rootScale = _root.Lossy().y;
             s.Fit = 1f;
             if (Settings.Current.HandFit && s.Ok && gloveLength > 1e-4f && s.RestWristToMiddle > 1e-5f && rootScale > 1e-5f)
                 s.Fit = Blend(gloveLength / (s.RestWristToMiddle * rootScale));
@@ -208,32 +208,44 @@ namespace CustomAvatars
                 for (var j = 0; j < c.Length && j < gb.Length; j++)
                 {
                     if (gb[j] < 0) continue;
-                    c[j].rotation = frame * g.DeltaInFrame(gb[j]) * k[j];
+                    c[j].SetRot(frame * g.DeltaInFrame(gb[j]) * k[j]);
                 }
             }
         }
 
-        /// <summary>For the mirror instance: the fingers only, in the frame its hand bone already has.</summary>
+        private int _lineFrames;
+        private string _lineLeft = "", _lineRight = "";
+
+        /// <summary>
+        /// For the mirror instance and other players' avatars: the fingers only, in the frame its
+        /// hand bone already has. Per frame and without garbage; the text for the log
+        /// (<see cref="FingerLine"/>) is built every 60th frame only.
+        /// </summary>
         public void ApplyFingersOnly(Glove left, Glove right)
         {
-            var sb = new StringBuilder();
-            foreach (var (s, g) in new[] { (Left, left), (Right, right) })
+            var text = _lineFrames++ % 60 == 0;
+            One(Left, left, text, ref _lineLeft);
+            One(Right, right, text, ref _lineRight);
+            if (text) FingerLine = _lineLeft + _lineRight;
+        }
+
+        private void One(Side s, Glove g, bool text, ref string line)
+        {
+            if (s?.Hand != null && g != null)
             {
-                if (s?.Hand != null && g != null)
+                // hand_fit on the mirror instance too: the glove's live length when it has one.
+                s.Fit = 1f;
+                if (Settings.Current.HandFit && s.Ok && g.PoseValid && s.RestWristToMiddle > 1e-5f)
                 {
-                    // hand_fit on the mirror instance too: the glove's live length when it has one.
-                    s.Fit = 1f;
-                    var rootScale = _root.lossyScale.y;
-                    if (Settings.Current.HandFit && s.Ok && g.PoseValid && s.RestWristToMiddle > 1e-5f && rootScale > 1e-5f)
-                        s.Fit = Blend(g.WristToMiddle / (s.RestWristToMiddle * rootScale));
-                    s.Hand.localScale = s.HandRestScale * s.Fit;
+                    var rootScale = _root.Lossy().y;
+                    if (rootScale > 1e-5f) s.Fit = Blend(g.WristToMiddle / (s.RestWristToMiddle * rootScale));
                 }
-                if (!Usable(s, g)) { sb.Append($"{s?.Name} not applied ({Why(s, g)}); "); continue; }
-                var frame = s.Hand.rotation * Quaternion.Inverse(s.HandInFrame);
-                ApplyFingers(s, g, frame);
-                sb.Append($"{s.Name} {s.MappedBones} bones; ");
+                s.Hand.SetLScale(s.HandRestScale * s.Fit);
             }
-            FingerLine = sb.ToString();
+            if (!Usable(s, g)) { if (text) line = $"{s?.Name} not applied ({Why(s, g)}); "; return; }
+            var frame = s.Hand.Rot() * Quaternion.Inverse(s.HandInFrame);
+            ApplyFingers(s, g, frame);
+            if (text) line = $"{s.Name} {s.MappedBones} bones; ";
         }
 
         /// <summary>
@@ -259,7 +271,7 @@ namespace CustomAvatars
                 else sb.Append("glove -");
                 if (c != null && c.Length >= 3)
                 {
-                    var now = Vector3.Angle(c[1].position - c[0].position, c[c.Length - 1].position - c[c.Length - 2].position);
+                    var now = Vector3.Angle(c[1].Pos() - c[0].Pos(), c[c.Length - 1].Pos() - c[c.Length - 2].Pos());
                     var rest = Vector3.Angle(s.RestDir[f][0], s.RestDir[f][c.Length - 1]);
                     sb.Append($" paw {now:0} (rest {rest:0})");
                 }

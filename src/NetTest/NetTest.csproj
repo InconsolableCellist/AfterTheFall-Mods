@@ -22,6 +22,7 @@
     <Compile Include="..\CustomAvatars\Net\NetCore.cs" Link="Shared\NetCore.cs" />
     <Compile Include="..\CustomAvatars\Net\NetSession.cs" Link="Shared\NetSession.cs" />
     <Compile Include="..\CustomAvatars\Face\FaceState.cs" Link="Shared\FaceState.cs" />
+    <Compile Include="..\CustomAvatars\ScanSchedule.cs" Link="Shared\ScanSchedule.cs" />
     <Compile Include="..\CustomAvatars\Face\UEShapes.cs" Link="Shared\UEShapes.cs" />
     <Compile Include="..\CustomAvatars\Face\FaceParams.cs" Link="Shared\FaceParams.cs" />
   </ItemGroup>

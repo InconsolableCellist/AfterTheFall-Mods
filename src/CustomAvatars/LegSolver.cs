@@ -53,7 +53,7 @@ namespace CustomAvatars
             var lower = model.Bone(side + "LowerLeg");
             var foot = model.Bone(side + "Foot");
             if (upper == null || lower == null || foot == null) return null;
-            return new Leg { Side = side, Upper = upper, Lower = lower, Foot = foot, FootRestLocalPos = foot.localPosition };
+            return new Leg { Side = side, Upper = upper, Lower = lower, Foot = foot, FootRestLocalPos = foot.LPos() };
         }
 
         /// <summary>LegIK.CaptureKnee: forward is (hip-to-foot line) x (hip line, left to right), stored in the thigh's frame.</summary>
@@ -62,11 +62,11 @@ namespace CustomAvatars
             if (leg == null || other == null) return;
             try
             {
-                var down = leg.Foot.position - leg.Upper.position;
-                var hipRight = leg.Side == "Left" ? other.Upper.position - leg.Upper.position : leg.Upper.position - other.Upper.position;
+                var down = leg.Foot.Pos() - leg.Upper.Pos();
+                var hipRight = leg.Side == "Left" ? other.Upper.Pos() - leg.Upper.Pos() : leg.Upper.Pos() - other.Upper.Pos();
                 var forward = Vector3.ProjectOnPlane(Vector3.Cross(down, hipRight), down);
                 if (forward.sqrMagnitude < 1e-10f) return;
-                leg.KneeLocal = leg.Upper.InverseTransformDirection(forward.normalized);
+                leg.KneeLocal = leg.Upper.ITDir(forward.normalized);
                 leg.HasKneeLocal = true;
             }
             catch { }
@@ -81,14 +81,14 @@ namespace CustomAvatars
         public void Release()
         {
             foreach (var leg in new[] { Left, Right })
-                if (leg != null) { try { leg.Foot.localPosition = leg.FootRestLocalPos; } catch { } }
+                if (leg != null) { try { leg.Foot.SetLPos(leg.FootRestLocalPos); } catch { } }
         }
 
         public static string Describe(Leg leg, float floor)
         {
             if (leg == null) return "-";
             if (!leg.HasTarget) return "no target";
-            var footHeight = Interop.Alive(leg.Foot) ? leg.Foot.position.y - floor : float.NaN;
+            var footHeight = Interop.Alive(leg.Foot) ? leg.Foot.Pos().y - floor : float.NaN;
             var reach = leg.LastNatural > 1e-4f ? leg.LastNeeded / leg.LastNatural : 0f;
             return $"knee {leg.LastKnee:0} degrees, ankle {footHeight:0.000} m above the floor, miss {leg.LastMiss:0.000} m " +
                    $"(reach used {reach:0.00} of {leg.LastNatural:0.000} m), kneecap turned {leg.LastRoll:0} degrees";
@@ -101,12 +101,12 @@ namespace CustomAvatars
             try
             {
                 var t = leg.Target;
-                leg.Foot.localPosition = leg.FootRestLocalPos;
-                if (!TwoBone.Finite(leg.Upper.position) || !TwoBone.Finite(t)) return;
+                leg.Foot.SetLPos(leg.FootRestLocalPos);
+                if (!TwoBone.Finite(leg.Upper.Pos()) || !TwoBone.Finite(t)) return;
 
-                var a = leg.Upper.position;
-                var b = leg.Lower.position;
-                var c = leg.Foot.position;
+                var a = leg.Upper.Pos();
+                var b = leg.Lower.Pos();
+                var c = leg.Foot.Pos();
                 var lab = Vector3.Distance(a, b);
                 var lcb = Vector3.Distance(b, c);
                 if (lab < 1e-5f || lcb < 1e-5f) return;
@@ -120,21 +120,21 @@ namespace CustomAvatars
 
                 if (leg.HasKneeLocal)
                 {
-                    var kneecap = Vector3.ProjectOnPlane(leg.Upper.TransformDirection(leg.KneeLocal), c - a);
+                    var kneecap = Vector3.ProjectOnPlane(leg.Upper.TDir(leg.KneeLocal), c - a);
                     var roll = kneecap.sqrMagnitude > 1e-8f ? Vector3.SignedAngle(kneecap, hint, c - a) : 0f;
                     leg.LastRoll = roll;
                     if (Mathf.Abs(roll) > 0.01f)
                     {
-                        leg.Upper.rotation = Quaternion.AngleAxis(roll, (c - a).normalized) * leg.Upper.rotation;
-                        b = leg.Lower.position;
-                        c = leg.Foot.position;
+                        leg.Upper.SetRot(Quaternion.AngleAxis(roll, (c - a).normalized) * leg.Upper.Rot());
+                        b = leg.Lower.Pos();
+                        c = leg.Foot.Pos();
                     }
                 }
                 else if (Vector3.Dot(Vector3.ProjectOnPlane(b - a, c - a), hint) < 0f)
                 {
-                    leg.Upper.rotation = Quaternion.AngleAxis(180f, (c - a).normalized) * leg.Upper.rotation;
-                    b = leg.Lower.position;
-                    c = leg.Foot.position;
+                    leg.Upper.SetRot(Quaternion.AngleAxis(180f, (c - a).normalized) * leg.Upper.Rot());
+                    b = leg.Lower.Pos();
+                    c = leg.Foot.Pos();
                 }
 
                 var current0 = Vector3.Angle(c - a, b - a) * Mathf.Deg2Rad;
@@ -146,14 +146,14 @@ namespace CustomAvatars
                 if (axis.sqrMagnitude < 1e-8f) axis = -modelRight;
                 if (axis.sqrMagnitude < 1e-8f) return;
                 axis.Normalize();
-                leg.Upper.rotation = Quaternion.AngleAxis((current1 - current0) * Mathf.Rad2Deg, axis) * leg.Upper.rotation;
-                leg.Lower.rotation = Quaternion.AngleAxis((knee1 - knee0) * Mathf.Rad2Deg, axis) * leg.Lower.rotation;
+                leg.Upper.SetRot(Quaternion.AngleAxis((current1 - current0) * Mathf.Rad2Deg, axis) * leg.Upper.Rot());
+                leg.Lower.SetRot(Quaternion.AngleAxis((knee1 - knee0) * Mathf.Rad2Deg, axis) * leg.Lower.Rot());
 
-                var footNow = leg.Foot.position;
-                leg.Upper.rotation = Quaternion.FromToRotation(footNow - a, t - a) * leg.Upper.rotation;
-                leg.LastMiss = Vector3.Distance(leg.Foot.position, t);
-                leg.LastKnee = Vector3.Angle(leg.Upper.position - leg.Lower.position, leg.Foot.position - leg.Lower.position);
-                leg.Foot.rotation = leg.FootRotation;
+                var footNow = leg.Foot.Pos();
+                leg.Upper.SetRot(Quaternion.FromToRotation(footNow - a, t - a) * leg.Upper.Rot());
+                leg.LastMiss = Vector3.Distance(leg.Foot.Pos(), t);
+                leg.LastKnee = Vector3.Angle(leg.Upper.Pos() - leg.Lower.Pos(), leg.Foot.Pos() - leg.Lower.Pos());
+                leg.Foot.SetRot(leg.FootRotation);
             }
             catch { /* one bad frame must not stop the other leg */ }
         }

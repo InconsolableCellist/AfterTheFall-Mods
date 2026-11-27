@@ -71,6 +71,7 @@ namespace CustomAvatars.Net
                 Headline = l => { Note(l); ModLog.Headline($"{ModLog.Stamp} {l}"); },
                 FileForHash = AvatarIndex.FileFor,
                 AnnounceChanged = _ => { },
+                ExtensionReceived = DeliverExtension,
                 ReflectAllowed = () => Carrier.ServerClientCount() - 1 <= _aiHosts,
             };
             ModLog.Section($"{ModLog.Stamp} Net sync {Core.Version} (protocol {NetProtocol.Version}, message type {GameCarrier.MessageType})");
@@ -103,9 +104,10 @@ namespace CustomAvatars.Net
                     Announce(now);
                 }
 
-                // The hub state is read again every frame, so a stale once-a-second reading can
-                // never let a packet out in the hub.
-                try { if (_hub != null) _s.Gate.HubState = _hub.HubConnectionState.ToString(); }
+                // The hub state is read again every tenth frame while connected, so a stale
+                // once-a-second reading cannot let a packet out in the hub.
+                // Only while connected to a game server: in the hub the gate is closed anyway.
+                try { if (_hub != null && _s.Gate.GameConnected && Clock.Frame % 10 == 0) _s.Gate.HubState = _hub.HubConnectionState.ToString(); }
                 catch { _s.Gate.HubState = "unreadable"; _hub = null; }
 
                 Carrier.Drain((from, bytes) => _s.OnPacket(from, bytes, now), bytes => _s.OnEchoAtServer(bytes, now), why => _s.Log($"drop: {why}"));
@@ -294,6 +296,8 @@ namespace CustomAvatars.Net
             try { playerSystem = NetWatch.Find<SnowbreedPlayerGameSystem>(game); players = playerSystem?.PlayerNetworking; } catch { }
             HostByBodyPtr.Clear();
             AiBodyPtrs.Clear();
+            PeerBodies.Clear();
+            PeerHands.Clear();
             _localBodyPtr = 0;
             try { var lp = playerSystem?.LocalPawn?.TryCast<ClientPlayerEntity>(); var lb = lp?.SnowbreedPlayerBodyIKModule?.PlayerBodyBehaviour; if (lb != null) _localBodyPtr = (long)lb.Pointer; } catch { }
 
@@ -349,7 +353,18 @@ namespace CustomAvatars.Net
                     try { if (players != null && players.TryGetPawnForHost(h, out var e) && e != null) pawn = e.TryCast<ClientPlayerEntity>(); } catch { }
                     try { if (pawn != null) ai = pawn.SnowbreedIdentityModule != null && pawn.SnowbreedIdentityModule.IsAI; } catch { }
                     long bodyPtr = 0;
-                    try { var bb = pawn?.SnowbreedPlayerBodyIKModule?.PlayerBodyBehaviour; if (bb != null) bodyPtr = (long)bb.Pointer; } catch { }
+                    Il2CppVertigo.Snowbreed.PlayerBodyBehaviour bodyObj = null;
+                    try { bodyObj = pawn?.SnowbreedPlayerBodyIKModule?.PlayerBodyBehaviour; if (bodyObj != null) bodyPtr = (long)bodyObj.Pointer; } catch { }
+                    if (!ai && bodyObj != null)
+                    {
+                        PeerBodies[id] = bodyObj;
+                        try
+                        {
+                            var refs = pawn.BodyReferencesModule;
+                            if (refs != null) PeerHands[id] = (refs.LeftHandBehaviour, refs.RightHandBehaviour);
+                        }
+                        catch { }
+                    }
                     if (ai) { _aiHosts++; if (bodyPtr != 0) AiBodyPtrs.Add(bodyPtr); continue; }
                     if (bodyPtr != 0) HostByBodyPtr[bodyPtr] = id;
                     else if (!_noPawnBodyLogged.Contains(id)) { _noPawnBodyLogged.Add(id); _s.Log($"body to host: player {_s.Short(id)} has {(pawn == null ? "no pawn yet (PlayerNetworking.TryGetPawnForHost)" : "a pawn whose SnowbreedPlayerBodyIKModule names no body")}"); }
@@ -365,7 +380,7 @@ namespace CustomAvatars.Net
         private static void Finish(float now, string extra, bool mission = false)
         {
             if (mission) MapBodies();
-            else { BodyHost.Clear(); BodyIsAI.Clear(); _localBodyId = int.MinValue; }
+            else { BodyHost.Clear(); BodyIsAI.Clear(); _localBodyId = int.MinValue; PeerBodies.Clear(); PeerHands.Clear(); }
             var g = _s.Gate;
             var line = $"hub {g.HubState}{(g.HubDirect ? " (HubDirect)" : "")}{(g.HubGameActive ? " (self-hosted hub)" : "")}, game connected {g.GameConnected}, leader server here {g.LocalServer}, party {g.PartySize}, " +
                        $"{g.OtherPlayers.Count} other players ({g.Strangers} not in the party), {_aiHosts} AI clients, {extra}carrier {Carrier.State}";
@@ -373,6 +388,18 @@ namespace CustomAvatars.Net
         }
 
         private static readonly Dictionary<long, int> HostByBodyPtr = new Dictionary<long, int>();
+        /// <summary>The body and hands of each other player in the session, from the host side, refreshed once a second in a mission.</summary>
+        public static readonly Dictionary<int, Il2CppVertigo.Snowbreed.PlayerBodyBehaviour> PeerBodies = new Dictionary<int, Il2CppVertigo.Snowbreed.PlayerBodyBehaviour>();
+        public static readonly Dictionary<int, (Il2CppVertigo.Snowbreed.HandBehaviour left, Il2CppVertigo.Snowbreed.HandBehaviour right)> PeerHands = new Dictionary<int, (Il2CppVertigo.Snowbreed.HandBehaviour, Il2CppVertigo.Snowbreed.HandBehaviour)>();
+
+        /// <summary>The players whose body should be tracked: completed the handshake and announced an avatar that is here.</summary>
+        public static string Short(int host) => _s?.Short(host) ?? "-";
+
+        public static bool WantsBody(int host)
+        {
+            if (_s == null || !_s.Hs.IsComplete(host) || !_s.Peers.TryGetValue(host, out var p) || p.Announce == null || p.Announce.None) return false;
+            return AvatarIndex.FileFor(p.Announce.Sha256) != null;
+        }
         private static readonly HashSet<long> AiBodyPtrs = new HashSet<long>();
         private static readonly HashSet<int> _noPawnBodyLogged = new HashSet<int>();
         private static readonly Dictionary<int, string> MapReason = new Dictionary<int, string>();
@@ -472,7 +499,7 @@ namespace CustomAvatars.Net
         {
             if (_s == null || _dead) return;
             var f = Settings.Current.Face;
-            var dt = UnityEngine.Time.deltaTime;
+            var dt = Clock.Dt;
             foreach (var t in Bodies.List)
             {
                 if (t == Bodies.Local) continue;
@@ -500,6 +527,112 @@ namespace CustomAvatars.Net
                 foreach (var id in Faces.Keys.ToList()) if (!Bodies.List.Any(b => b.Id == id)) Faces.Remove(id);
         }
 
+        // ------------------------------------------------------------------ extension channel (0.9.1), for other mods
+
+        /// <summary>
+        /// (from host, channel, data): an extension packet from another player who completed the
+        /// handshake, for this player or for everyone. Raised on the main thread from
+        /// <see cref="Tick"/>. A handler that throws is logged and does not affect the sync.
+        /// Channel 1 is StayPutVR's.
+        /// </summary>
+        public static event Action<int, byte, byte[]> ExtensionReceived;
+
+        /// <summary>The <c>toHost</c> for every player.</summary>
+        public const int ExtensionEveryone = NetSession.Everyone;
+
+        private static void DeliverExtension(int from, byte channel, byte[] data)
+        {
+            var h = ExtensionReceived;
+            if (h == null) return;
+            foreach (Action<int, byte, byte[]> one in h.GetInvocationList())
+            {
+                try { one(from, channel, data); }
+                catch (Exception e) { ModLog.Fail($"Net sync: an extension handler for channel {channel}", e); }
+            }
+        }
+
+        /// <summary>
+        /// Sends up to 64 bytes to one player who completed the handshake, or to every one
+        /// (<see cref="ExtensionEveryone"/>), under every rule the sync has: nothing in the hub,
+        /// only when every other player in the session completed the handshake, the hard limits,
+        /// and at most 3 extension packets a second for all channels together. False when it was not
+        /// sent. Main thread only.
+        /// </summary>
+        public static bool SendExtension(byte channel, int toHost, byte[] data)
+        {
+            if (_s == null || _dead || NetGuard.Tripped != null) return false;
+            try { return _s.SendExtension(channel, toHost, data, Clock.Now, out _); }
+            catch (Exception e) { ModLog.Fail("Net sync: SendExtension", e); return false; }
+        }
+
+        public static bool SendExtension(byte channel, int toHost, ReadOnlySpan<byte> data) => SendExtension(channel, toHost, data.ToArray());
+
+        /// <summary>The same, with the reason when it was not sent.</summary>
+        public static bool TrySendExtension(byte channel, int toHost, byte[] data, out string why)
+        {
+            why = "";
+            if (_s == null || _dead) { why = "the network sync has not started"; return false; }
+            if (NetGuard.Tripped != null) { why = "the network sync is off this run (crash guard)"; return false; }
+            try { return _s.SendExtension(channel, toHost, data, Clock.Now, out why); }
+            catch (Exception e) { why = $"{e.GetType().Name}: {e.Message}"; return false; }
+        }
+
+        /// <summary>Fills <paramref name="into"/> with the host ids of the other players who completed the handshake.</summary>
+        public static void ExtensionPeers(List<int> into)
+        {
+            into.Clear();
+            if (_s == null || _dead || NetGuard.Tripped != null) return;
+            foreach (var h in _s.Gate.OtherPlayers) if (_s.Hs.IsComplete(h)) into.Add(h);
+        }
+
+        /// <summary>
+        /// The head and hand bones of another player's game body, in world space, when the body is
+        /// known (in a mission) and initialized. A hand that cannot be read is reported at the head.
+        /// </summary>
+        public static bool TryGetPeerPoints(int host, out UnityEngine.Vector3 head, out UnityEngine.Vector3 leftHand, out UnityEngine.Vector3 rightHand)
+        {
+            head = leftHand = rightHand = default;
+            if (_s == null || _dead) return false;
+            foreach (var kv in BodyHost)
+            {
+                if (kv.Value != host) continue;
+                TrackedBody t = null;
+                foreach (var b in Bodies.List) if (b.Id == kv.Key) { t = b; break; }
+                if (t == null || !t.Initialized || t.HeadIndex < 0 || !Interop.Alive(t.Body)) return false;
+                try
+                {
+                    t.Body.GetBonePosition(t.HeadIndex, out head, out _);
+                    leftHand = rightHand = head;
+                    if (t.LeftHandIndex >= 0) t.Body.GetBonePosition(t.LeftHandIndex, out leftHand, out _);
+                    if (t.RightHandIndex >= 0) t.Body.GetBonePosition(t.RightHandIndex, out rightHand, out _);
+                    return true;
+                }
+                catch { return false; }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The other player (completed the handshake) whose head or hand bone is nearest to
+        /// <paramref name="point"/>, or <see cref="ExtensionEveryone"/> when there is none.
+        /// </summary>
+        public static int NearestPeerTo(UnityEngine.Vector3 point, out float distance)
+        {
+            distance = float.PositiveInfinity;
+            var best = ExtensionEveryone;
+            if (_s == null || _dead) return best;
+            foreach (var h in _s.Gate.OtherPlayers)
+            {
+                if (!_s.Hs.IsComplete(h) || !TryGetPeerPoints(h, out var hd, out var l, out var r)) continue;
+                var d = Math.Min((hd - point).magnitude, Math.Min((l - point).magnitude, (r - point).magnitude));
+                if (d < distance) { distance = d; best = h; }
+            }
+            return best;
+        }
+
+        /// <summary>For the status page: the extension packets so far.</summary>
+        public static string ExtensionLine => _s == null ? "not started" : $"{_s.ExtensionsSent} sent, {_s.ExtensionsRefused} refused, {_s.ExtensionsReceived} received for this PC; {(ExtensionReceived == null ? "no mod listens" : $"{ExtensionReceived.GetInvocationList().Length} listener(s)")}";
+
         // ------------------------------------------------------------------ lifecycle
 
         public static void OnScene(string scene)
@@ -507,7 +640,7 @@ namespace CustomAvatars.Net
             if (_s == null || NetGuard.Tripped != null) return;
             try
             {
-                var now = UnityEngine.Time.realtimeSinceStartup;
+                var now = Clock.Now;
                 ReadGame(now);   // fresh, so a goodbye never goes out in the hub on a stale reading
                 _s.Goodbye(1, now, $"scene `{scene}`");
                 _s.Reset($"scene `{scene}`");
@@ -519,7 +652,7 @@ namespace CustomAvatars.Net
         public static void Shutdown(string why)
         {
             if (_s == null || NetGuard.Tripped != null) { _dead = true; return; }
-            try { _s.Goodbye(3, UnityEngine.Time.realtimeSinceStartup, why); } catch { }
+            try { _s.Goodbye(3, Clock.Now, why); } catch { }
             try { Carrier.Shutdown(); } catch { }
             _dead = true;
         }
@@ -532,7 +665,7 @@ namespace CustomAvatars.Net
         private static string Rates()
         {
             var c = _s.Counters;
-            var span = Math.Max(1f, UnityEngine.Time.realtimeSinceStartup - _last10At);
+            var span = Math.Max(1f, Clock.Now - _last10At);
             if (_last10At <= 0) return $"{c.TotalPacketsOut} out, {c.TotalPacketsIn} in";
             return $"{(c.TotalPacketsOut - _last10.TotalPacketsOut) / span:0.0}/s out, {(c.TotalPacketsIn - _last10.TotalPacketsIn) / span:0.0}/s in";
         }
@@ -609,6 +742,7 @@ namespace CustomAvatars.Net
             }
             sb.AppendLine($"- our announce: {NetSession.Describe(_s.Ann.Current)}; avatar index: {AvatarIndex.Line}");
             sb.AppendLine($"- our face stream: {FaceLine}");
+            sb.AppendLine($"- extension packets (other mods): {ExtensionLine}");
             var c = _s.Counters;
             sb.AppendLine($"- traffic since start: {c.TotalPacketsOut} packets out ({c.TotalBytesOut:N0} B), {c.TotalPacketsIn} in ({c.TotalBytesIn:N0} B), {c.Dropped} dropped; now {Rates()}");
             if (_s.Drops.Count > 0) sb.AppendLine($"- last drops: {string.Join("; ", _s.Drops.Skip(Math.Max(0, _s.Drops.Count - 5)))}");
