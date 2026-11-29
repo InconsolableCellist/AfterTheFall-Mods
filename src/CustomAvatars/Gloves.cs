@@ -42,7 +42,7 @@ namespace CustomAvatars
         private static readonly List<GpuSkinnedPosableHandBehaviour> CandidateHands = new List<GpuSkinnedPosableHandBehaviour>();
         private static readonly List<GpuSkinnedPosableHandBehaviour> _lastSearch = new List<GpuSkinnedPosableHandBehaviour>();
         private static readonly Dictionary<IntPtr, GpuSkinnedPosableHandBehaviour> PosableOf = new Dictionary<IntPtr, GpuSkinnedPosableHandBehaviour>();
-        private static float _lastHandsTrigger = -100f;
+
         private static string _source = "none yet";
 
         /// <summary>The posable hand under a game HandBehaviour, found once per hand object.</summary>
@@ -92,7 +92,7 @@ namespace CustomAvatars
         {
             _lastSearch.Clear();
             Scans.Trigger("hands", "a scene was initialised");
-            _lastHandsTrigger = UnityEngine.Time.realtimeSinceStartup;
+
             // A third of a second after the body scan, so the two scene-wide searches never land in one frame.
             _nextScan = Clock.Now + 0.33f;
         }
@@ -115,7 +115,9 @@ namespace CustomAvatars
             if (lh != null && rh != null) { CandidateHands.Add(lh); CandidateHands.Add(rh); _source = "the game's hand links"; }
             else if (!chosenAlive)
             {
-                if (!Scans.Schedule.Wanted("hands") && now - _lastHandsTrigger > 30f) { _lastHandsTrigger = now; Scans.Trigger("hands", "the game names no local hands and none are chosen"); }
+                // A chosen pair that died is a real trigger; "none named" only asks again until a give-up.
+                if (_chosen != null) Scans.Trigger("hands", "the chosen hands were destroyed");
+                else Scans.Retry("hands", "the game names no local hands and none are chosen");
                 if (Scans.Due("hands", out var why))
                 {
                     var t0 = Scans.Start();
@@ -426,7 +428,7 @@ namespace CustomAvatars
                 try
                 {
                     g.Update(now);
-                    if (g.Space == AtfGloveMath.GloveMath.SpaceKind.Unknown && g.FramesRead % 3 == 0)
+                    if ((g.Space == AtfGloveMath.GloveMath.SpaceKind.Unknown || g.SpaceBeingVerified) && g.FramesRead % 3 == 0)
                     {
                         g.DecideSpace(log);
                         if (g.SpaceDecided) g.CheckOrientations(log);
@@ -435,8 +437,10 @@ namespace CustomAvatars
                 catch (Exception e) { ModLog.Fail($"reading the {g.Label}", e); }
             }
             // One decision of the matrices' space holds for both hands.
-            if (Left.SpaceDecided && !Right.SpaceDecided) Right.AdoptSpace(Left.Space, "left glove", log);
-            else if (Right.SpaceDecided && !Left.SpaceDecided) Left.AdoptSpace(Right.Space, "right glove", log);
+            // A fallback is not passed on: the other hand keeps deciding from its own scores, and a
+            // decision from the scores replaces the other hand's fallback.
+            if (Left.SpaceDecided && !Left.SpaceIsFallback && (!Right.SpaceDecided || Right.SpaceIsFallback)) Right.AdoptSpace(Left.Space, "left glove", log);
+            else if (Right.SpaceDecided && !Right.SpaceIsFallback && (!Left.SpaceDecided || Left.SpaceIsFallback)) Left.AdoptSpace(Right.Space, "right glove", log);
             if (!Left.MirrorDecided || !Right.MirrorDecided)
             {
                 try { DecideMirror(log); }

@@ -32,6 +32,10 @@ namespace CustomAvatars.Net
         private static bool _wasConnected, _netWas = true, _started, _dead;
         private static string _announceKey;
         private static int _facePrune;
+        private static float _drainNow;
+        private static Action<int, byte[]> _deliver;
+        private static Action<byte[]> _echoAtServer;
+        private static Action<string> _dropLog;
         private static float _connectedSince = -1f;
         private static bool _serverWaitLogged;
         private static HubServerResolverGameSystem _hub;
@@ -97,10 +101,21 @@ namespace CustomAvatars.Net
                     _netWas = s.Net;
                 }
 
+                // net = off: nothing is read from the game and nothing is sent; the bodies and hands
+                // of other players are forgotten (0.9.1 still read the session once a second).
+                if (!s.Net)
+                {
+                    if (PeerBodies.Count > 0 || BodyHost.Count > 0) { PeerBodies.Clear(); PeerHands.Clear(); BodyHost.Clear(); BodyIsAI.Clear(); }
+                    _s.Gate.NetOn = false;
+                    return;
+                }
+
                 if (now >= _nextSecond)
                 {
                     _nextSecond = now + 1f;
+                    var rg = Perf.SubBegin();
                     ReadGame(now);
+                    Perf.SubEnd(Perf.Sub.NetRead, rg);
                     Announce(now);
                 }
 
@@ -110,7 +125,12 @@ namespace CustomAvatars.Net
                 try { if (_hub != null && _s.Gate.GameConnected && Clock.Frame % 10 == 0) _s.Gate.HubState = _hub.HubConnectionState.ToString(); }
                 catch { _s.Gate.HubState = "unreadable"; _hub = null; }
 
-                Carrier.Drain((from, bytes) => _s.OnPacket(from, bytes, now), bytes => _s.OnEchoAtServer(bytes, now), why => _s.Log($"drop: {why}"));
+                // The three callbacks are made once (lambdas capturing `now` were three new delegates a frame).
+                _drainNow = now;
+                _deliver ??= (from, bytes) => _s.OnPacket(from, bytes, _drainNow);
+                _echoAtServer ??= bytes => _s.OnEchoAtServer(bytes, _drainNow);
+                _dropLog ??= why => _s.Log($"drop: {why}");
+                Carrier.Drain(_deliver, _echoAtServer, _dropLog);
                 _s.Tick(now);
 
                 if (now >= _nextFace)

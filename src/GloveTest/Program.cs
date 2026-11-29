@@ -153,6 +153,42 @@ namespace AtfGloveTest
                 if (passing.Count != 1 || passing[0] != truth) Console.WriteLine("      " + text);
             }
 
+            // 3b. 0.9.3: the friend's hub (Valve Index, open idle hand). One bone 1.12 of its rest
+            // length, all others exact; and the open hand at the bind pose itself.
+            M4[] Raw(M4[] pose, GloveMath.SpaceKind truth)
+            {
+                var raw = new M4[17];
+                for (var i = 0; i < 17; i++)
+                {
+                    var m = pose[i];
+                    if (GloveMath.IsSkin(truth)) m = m * bind[i];
+                    if (GloveMath.IsWorld(truth)) m = hand * m;
+                    raw[i] = m;
+                }
+                return raw;
+            }
+            M4[] Stretch(M4[] pose, int bone, float by)
+            {
+                var o = (M4[])pose.Clone();
+                var t = pose[Parents[bone]].Translation + (pose[bone].Translation - pose[Parents[bone]].Translation) * by;
+                var m = o[bone]; m.m03 = t.X; m.m13 = t.Y; m.m23 = t.Z; o[bone] = m;
+                return o;
+            }
+            var stretched = Stretch(posed, 16, 1.12f);
+            var sp = GloveMath.Passing(Raw(stretched, GloveMath.SpaceKind.BoneToHand), bindInverse, Parents, 0, 1, rest, hand, 0.97f, out var stext);
+            Check(sp.Count == 1 && sp[0] == GloveMath.SpaceKind.BoneToHand, $"one bone at 1.12 of its rest length (the Index hub): still read as BoneToHand ({(sp.Count == 1 ? sp[0].ToString() : $"{sp.Count} readings")})");
+            if (sp.Count != 1) Console.WriteLine("      " + stext);
+            var two = Stretch(Stretch(posed, 16, 1.15f), 13, 0.84f);
+            var tp = GloveMath.Passing(Raw(two, GloveMath.SpaceKind.BoneToHand), bindInverse, Parents, 0, 1, rest, hand, 0.97f, out _);
+            Check(tp.Count == 0, $"two bones 15 % off: no reading passes ({tp.Count})");
+            var open = (M4[])bindInverse.Clone();
+            foreach (var truth in GloveMath.Readings)
+            {
+                var op = GloveMath.Passing(Raw(open, truth), bindInverse, Parents, 0, 1, rest, hand, 0.97f, out var otext);
+                Check(op.Count == 1 && op[0] == truth, $"an open hand at the bind pose built as {truth} is read as {(op.Count == 1 ? op[0].ToString() : $"{op.Count} readings")}");
+                if (op.Count != 1 || op[0] != truth) Console.WriteLine("      " + otext);
+            }
+
             // 4. Mirroring in the data: the left hand's finger bases mirrored along y.
             var bases = new[] { 1, 2, 5, 8, 11, 14 };
             var leftData = Array.ConvertAll(rest, v => Mirror(v, 1));

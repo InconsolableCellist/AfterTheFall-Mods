@@ -70,6 +70,15 @@ namespace CustomAvatars
         public string SpaceLine { get; private set; } = "not decided yet";
         private readonly Dictionary<GloveMath.SpaceKind, int> _passes = new Dictionary<GloveMath.SpaceKind, int>();
         private int _spaceChecks;
+        /// <summary>The space is the fallback after a failed decision: used for the fingers, never copied or remembered.</summary>
+        public bool SpaceIsFallback { get; private set; }
+        /// <summary>The space came from glove-space.txt and is checked against the scores for a while.</summary>
+        public bool SpaceBeingVerified { get; private set; }
+        private bool _memoryChecked;
+        private string _memoryKey;
+        private readonly Dictionary<GloveMath.SpaceKind, int> _verifyPasses = new Dictionary<GloveMath.SpaceKind, int>();
+        private int _verifyChecks;
+        public const int PluralityAfter = 300, FailAfter = 1200, VerifyChecks = 600;
         private string _lastScores = "";
 
         // Mirroring, decided by Gloves from both hands: -1 none, else the hand-space axis.
@@ -256,7 +265,7 @@ namespace CustomAvatars
                         BindInverse = new M4[count];
                         for (var i = 0; i < count; i++)
                         {
-                            var inv = bp[i].inverse;
+                            var inv = ((Matrix4x4)bp[i]).inverse;
                             BindInverse[i] = ToM4(inv);
                             RestPos[i] = ToV3(inv.GetColumn(3));
                             RestRot[i] = Rot(inv);
@@ -366,7 +375,7 @@ namespace CustomAvatars
                         {
                             var p = fp[i];
                             if (p < 0 || p >= Count) continue;
-                            var rest = ((Vector3)bp[i].inverse.GetColumn(3) - (Vector3)bp[p].inverse.GetColumn(3)).magnitude;
+                            var rest = ((Vector3)((Matrix4x4)bp[i]).inverse.GetColumn(3) - (Vector3)((Matrix4x4)bp[p]).inverse.GetColumn(3)).magnitude;
                             var live = ((Vector3)Raw[i].GetColumn(3) - (Vector3)Raw[p].GetColumn(3)).magnitude;
                             lengthDiff = Math.Max(lengthDiff, Math.Abs(rest - live));
                         }
@@ -408,9 +417,33 @@ namespace CustomAvatars
         }
 
         /// <summary>Once in a few frames until decided: which reading of the matrices this hand's data fits.</summary>
+        /// <summary>
+        /// Decides how FingerBoneMatrices are to be read, called every third frame until decided.
+        /// In order: a decision remembered in glove-space.txt for this hand config's shape is used at
+        /// once and checked against the scores for the next 600 checks; else 20 frames where only
+        /// one reading passed decide; else, after 300 checks, a clear plurality (at least 5 sole
+        /// passes and three times the next reading) decides; else at 1200 checks the decision has
+        /// failed and the most common remembered answer is used as a fallback, logged as one. A
+        /// fallback is not remembered or passed on, so a new hand (a scene, a rebuild) tries again.
+        /// </summary>
         public void DecideSpace(List<string> log)
         {
-            if (Space != GloveMath.SpaceKind.Unknown || Parent == null || RestPos == null) return;
+            if (Parent == null || RestPos == null) return;
+            if (SpaceBeingVerified) { Verify(log); return; }
+            if (Space != GloveMath.SpaceKind.Unknown) return;
+            if (!_memoryChecked)
+            {
+                _memoryChecked = true;
+                _memoryKey = GloveSpaceMemory.Key(Count, Parent);
+                if (GloveSpaceMemory.TryGet(_memoryKey, out var known, out var times))
+                {
+                    Space = known;
+                    SpaceBeingVerified = true;
+                    SpaceLine = $"{Label}: FingerBoneMatrices read as {Describe(known)}, remembered in glove-space.txt for this hand config ({_memoryKey}, decided {times} times before); checking it against the scores for the next {VerifyChecks} checks";
+                    log.Add(SpaceLine);
+                    return;
+                }
+            }
             _spaceChecks++;
             if (Tr.Pos().magnitude < 1f) return;   // hand space and world space could look alike near the origin
             var passing = GloveMath.Passing(RawM, BindInverse, Parent, Layout.Root >= 0 ? Layout.Root : 0, WristBone, RestPos,
@@ -419,18 +452,69 @@ namespace CustomAvatars
             {
                 _passes.TryGetValue(passing[0], out var n);
                 _passes[passing[0]] = n + 1;
-                if (n + 1 >= 20)
+                if (n + 1 >= 20) { Decided(passing[0], $"after {_spaceChecks} checks ({n + 1} where only it passed)", log); return; }
+            }
+            if (_spaceChecks >= PluralityAfter && _passes.Count > 0)
+            {
+                var best = GloveMath.SpaceKind.Unknown; int bestN = 0, nextN = 0;
+                foreach (var kv in _passes)
                 {
-                    Space = passing[0];
-                    SpaceLine = $"{Label}: FingerBoneMatrices decided as {Describe(Space)} after {_spaceChecks} checks ({n + 1} where only it passed). Last scores: {_lastScores}";
-                    log.Add(SpaceLine);
+                    if (kv.Value > bestN) { nextN = bestN; bestN = kv.Value; best = kv.Key; }
+                    else if (kv.Value > nextN) nextN = kv.Value;
+                }
+                if (bestN >= 5 && bestN >= 3 * nextN)
+                {
+                    Decided(best, $"by plurality after {_spaceChecks} checks (sole passes per reading: {string.Join(", ", _passes)})", log);
+                    return;
                 }
             }
-            if (Space == GloveMath.SpaceKind.Unknown && _spaceChecks > 1200)
+            if (_spaceChecks > FailAfter)
             {
-                Space = GloveMath.SpaceKind.Failed;
-                SpaceLine = $"{Label}: FAILED to decide the space of FingerBoneMatrices in {_spaceChecks} checks; passes per reading: {string.Join(", ", _passes)}. Last scores: {_lastScores}";
+                var fallback = GloveSpaceMemory.MostCommon(out var why);
+                Space = fallback;
+                SpaceIsFallback = true;
+                SpaceLine = $"{Label}: FAILED to decide the space of FingerBoneMatrices in {_spaceChecks} checks; passes per reading: {string.Join(", ", _passes)}. " +
+                            $"Using {fallback} as a FALLBACK ({why}); a new hand (scene change, rebuild) decides again. Last scores: {_lastScores}";
                 log.Add(SpaceLine);
+            }
+        }
+
+        private void Decided(GloveMath.SpaceKind kind, string how, List<string> log)
+        {
+            Space = kind;
+            SpaceIsFallback = false;
+            SpaceLine = $"{Label}: FingerBoneMatrices decided as {Describe(kind)} {how}; remembered in glove-space.txt. Last scores: {_lastScores}";
+            log.Add(SpaceLine);
+            GloveSpaceMemory.Remember(_memoryKey ?? GloveSpaceMemory.Key(Count, Parent), kind);
+        }
+
+        /// <summary>A remembered decision against the live scores: confirmed by 5 sole passes, replaced when another reading has 20 and it has none.</summary>
+        private void Verify(List<string> log)
+        {
+            if (Tr.Pos().magnitude < 1f) return;
+            _verifyChecks++;
+            var passing = GloveMath.Passing(RawM, BindInverse, Parent, Layout.Root >= 0 ? Layout.Root : 0, WristBone, RestPos,
+                                            ToM4(Tr.L2W()), Tr.Lossy().x, out _lastScores);
+            if (passing.Count == 1) { _verifyPasses.TryGetValue(passing[0], out var n); _verifyPasses[passing[0]] = n + 1; }
+            _verifyPasses.TryGetValue(Space, out var mine);
+            if (mine >= 5)
+            {
+                SpaceBeingVerified = false;
+                log.Add($"{Label}: the remembered reading {Space} is confirmed by the scores ({mine} sole passes in {_verifyChecks} checks)");
+                return;
+            }
+            foreach (var kv in _verifyPasses)
+            {
+                if (kv.Key == Space || kv.Value < 20 || mine > 0) continue;
+                var was = Space;
+                SpaceBeingVerified = false;
+                Decided(kv.Key, $"instead of the remembered {was}: {kv.Value} sole passes against none for it in {_verifyChecks} checks", log);
+                return;
+            }
+            if (_verifyChecks >= VerifyChecks)
+            {
+                SpaceBeingVerified = false;
+                log.Add($"{Label}: the remembered reading {Space} is kept; the scores neither confirmed nor contradicted it in {_verifyChecks} checks (sole passes: {(_verifyPasses.Count == 0 ? "none" : string.Join(", ", _verifyPasses))}). Last scores: {_lastScores}");
             }
         }
 
@@ -443,7 +527,7 @@ namespace CustomAvatars
         public void CopyDecisions(Glove from, List<string> log)
         {
             if (from == null) return;
-            if (from.SpaceDecided && !SpaceDecided) AdoptSpace(from.Space, $"local {from.Label}", log);
+            if (from.SpaceDecided && !from.SpaceIsFallback && !SpaceDecided) AdoptSpace(from.Space, $"local {from.Label}", log);
             if (from.MirrorDecided && !MirrorDecided && SpaceDecided)
                 SetMirror(from.MirrorAxis, from.RotationKnown,
                           $"{Label}: mirroring taken from the local {from.Label} ({(from.MirrorAxis >= 0 ? $"along {"xyz"[from.MirrorAxis]}" : "none")}{(from.RotationKnown ? "" : ", rotation not known")})", log);
@@ -452,8 +536,10 @@ namespace CustomAvatars
         /// <summary>Takes the other glove's decision: both hands run the same game code, so one decision holds for both.</summary>
         public void AdoptSpace(GloveMath.SpaceKind kind, string from, List<string> log)
         {
-            if (Space != GloveMath.SpaceKind.Unknown && Space != GloveMath.SpaceKind.Failed) return;
+            if (Space != GloveMath.SpaceKind.Unknown && Space != GloveMath.SpaceKind.Failed && !SpaceIsFallback && !SpaceBeingVerified) return;
             Space = kind;
+            SpaceIsFallback = false;
+            SpaceBeingVerified = false;
             SpaceLine = $"{Label}: FingerBoneMatrices read as {Describe(kind)}, the decision made on the {from} (both hands run the same game code). " +
                         $"This hand's own last scores: {(_lastScores.Length > 0 ? _lastScores : "none yet")}";
             log.Add(SpaceLine);

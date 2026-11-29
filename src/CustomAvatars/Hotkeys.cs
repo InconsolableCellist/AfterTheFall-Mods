@@ -29,6 +29,8 @@ namespace CustomAvatars
         private static uint _pid;
 
         public static string State { get; private set; } = "not read yet";
+        private static bool _stateFront;
+        private static int _statePresses = -1;
         public static int Presses { get; private set; }
 
         public static bool BeginFrame()
@@ -44,7 +46,12 @@ namespace CustomAvatars
                     _front = front;
                     ModLog.Line($"- {ModLog.Stamp} keys: the game window is {(front ? "in front; F2 and F3 work" : "not in front; keys are not read")}");
                 }
-                State = front ? $"on (Win32 GetAsyncKeyState), {Presses} presses" : "the game window is not in front";
+                // Rebuilt only when it changes (it was a new string every frame).
+                if (front != _stateFront || Presses != _statePresses)
+                {
+                    _stateFront = front; _statePresses = Presses;
+                    State = front ? $"on (Win32 GetAsyncKeyState), {Presses} presses" : "the game window is not in front";
+                }
                 return front;
             }
             catch (Exception e)

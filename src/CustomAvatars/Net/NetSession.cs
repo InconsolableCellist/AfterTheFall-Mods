@@ -126,6 +126,13 @@ namespace CustomAvatars.Net
         public readonly List<string> Drops = new List<string>();
 
         private readonly HashSet<int> _known = new HashSet<int>();
+        private readonly HashSet<int> _present = new HashSet<int>();
+        private readonly List<int> _scratch = new List<int>();
+        private readonly List<int> _complete = new List<int>();
+        private (int, bool, int, int, int, int, string) _gateKey = (-1, false, -1, -1, -1, -1, null);
+        private Func<int, bool> _isCompleteField;
+        /// <summary>Hs.IsComplete as one delegate, made once (a method group makes a new delegate on every use).</summary>
+        private Func<int, bool> _isComplete => _isCompleteField ??= Hs.IsComplete;
         public const float EarlyHelloSeconds = 3f;
         private readonly List<(int host, byte[] packet, float at)> _early = new List<(int, byte[], float)>();
         /// <summary>
@@ -154,8 +161,8 @@ namespace CustomAvatars.Net
         public bool Send(NetProtocol.Type type, byte[] packet, float now)
         {
             if (packet == null) { Drop($"a {type} packet did not encode (over {NetProtocol.MaxPacket} bytes)"); return false; }
-            if (!NetGate.Allows(Gate, type, Hs.IsComplete, out var why)) return false;
-            if (!Limits.Check(type, packet.Length, now, out why)) { Stop($"a hard limit was hit: {why}"); return false; }
+            if (!NetGate.Allows(Gate, type, _isComplete)) return false;
+            if (!Limits.Check(type, packet.Length, now, out var why)) { Stop($"a hard limit was hit: {why}"); return false; }
             if (Carrier == null) { Stop("no carrier"); return false; }
             try { Carrier.Send(packet); }
             catch (Exception e) { Stop($"the {Carrier.Name} carrier threw {e.GetType().Name}: {e.Message}"); return false; }
@@ -173,11 +180,27 @@ namespace CustomAvatars.Net
         }
 
         /// <summary>The game reported a disconnect. Stops the session when it came soon after one of our sends.</summary>
+        /// <summary>
+        /// The game reported a disconnect. A mission's normal end closes the connection while the
+        /// face stream is still running, and a scene change follows within a second or two (0.9.2
+        /// reported that as a stop). So a disconnect soon after a send is only a suspicion here:
+        /// it becomes a stop if no scene change or new connection (<see cref="Reset"/>) follows
+        /// within <see cref="EndOfSessionSeconds"/>.
+        /// </summary>
         public void OnDisconnect(float now, string what)
         {
-            if (now - LastSendAt < DisconnectWindow) Stop($"the game reported {what} {now - LastSendAt:0.0} s after a send");
+            if (now - LastSendAt < DisconnectWindow)
+            {
+                _pendingStopAt = now;
+                _pendingStop = $"the game reported {what} {now - LastSendAt:0.0} s after a send, and no scene change followed within {EndOfSessionSeconds:0} s";
+                Log($"the game reported {what} {now - LastSendAt:0.0} s after a send; waiting {EndOfSessionSeconds:0} s for the scene change of a normal session end before calling it a stop");
+            }
             else Log($"the game reported {what}; the last send was {(LastSendAt < 0 ? "never" : $"{now - LastSendAt:0} s")} before, so it is not ours");
         }
+
+        public const float EndOfSessionSeconds = 4f;
+        private float _pendingStopAt = -1f;
+        private string _pendingStop = "";
 
         private void Drop(string why)
         {
@@ -192,19 +215,27 @@ namespace CustomAvatars.Net
 
         public void Tick(float now)
         {
+            if (_pendingStopAt >= 0f && now - _pendingStopAt > EndOfSessionSeconds) { _pendingStopAt = -1f; Stop(_pendingStop); }
             foreach (var e in Hs.Events) Log(e);
             Hs.Events.Clear();
 
             // Players who joined or left.
-            var present = new HashSet<int>(Gate.OtherPlayers);
+            // Reused collections: this runs every frame and allocated four collections a frame in 0.9.1.
+            var present = _present;
+            present.Clear();
+            for (var i = 0; i < Gate.OtherPlayers.Count; i++) present.Add(Gate.OtherPlayers[i]);
             foreach (var h in present)
                 if (_known.Add(h)) { Log($"player {Short(h)} joined the session"); Hs.Restart(now, $"player {Short(h)} joined"); }
-            foreach (var h in _known.ToList())
+            if (_known.Count != present.Count)
             {
-                if (present.Contains(h)) continue;
-                _known.Remove(h);
-                Log($"player {Short(h)} left the session");
-                if (Peers.Remove(h)) AnnounceChanged(h);
+                _scratch.Clear();
+                foreach (var h in _known) if (!present.Contains(h)) _scratch.Add(h);
+                foreach (var h in _scratch)
+                {
+                    _known.Remove(h);
+                    Log($"player {Short(h)} left the session");
+                    if (Peers.Remove(h)) AnnounceChanged(h);
+                }
             }
             Hs.Prune(present);
 
@@ -218,15 +249,24 @@ namespace CustomAvatars.Net
             foreach (var e in Hs.Events) Log(e);
             Hs.Events.Clear();
 
-            // The gate's state, logged on change.
-            string line;
-            if (NetGate.Allows(Gate, NetProtocol.Type.Face, Hs.IsComplete, out var fullWhy)) line = $"open: {Gate.OtherPlayers.Count} other players, all completed the handshake";
-            else if (NetGate.Allows(Gate, NetProtocol.Type.Hello, Hs.IsComplete, out _)) line = $"handshake only: {fullWhy}";
-            else line = $"closed: {fullWhy}";
-            if (line != GateLine) { GateLine = line; Headline($"Net sync gate {line}"); }
+            // The gate's state, logged on change. Decided without text; the text is made only when
+            // the decision, its reason or the counts in it changed.
+            var faceWhy = NetGate.Decide(Gate, NetProtocol.Type.Face, _isComplete, out var missing);
+            var helloOpen = NetGate.Decide(Gate, NetProtocol.Type.Hello, _isComplete, out _) == NetGate.Why.Open;
+            var key = ((int)faceWhy, helloOpen, Gate.OtherPlayers.Count, missing, Gate.Strangers, Gate.PartySize, Gate.HubState);
+            if (!key.Equals(_gateKey))
+            {
+                _gateKey = key;
+                var fullWhy = NetGate.Text(Gate, faceWhy, missing);
+                string line;
+                if (faceWhy == NetGate.Why.Open) line = $"open: {Gate.OtherPlayers.Count} other players, all completed the handshake";
+                else if (helloOpen) line = $"handshake only: {fullWhy}";
+                else line = $"closed: {fullWhy}";
+                if (line != GateLine) { GateLine = line; Headline($"Net sync gate {line}"); }
+            }
 
             // Hellos.
-            if (NetGate.Allows(Gate, NetProtocol.Type.Hello, Hs.IsComplete, out _))
+            if (helloOpen)
             {
                 var h = Hs.Due(now);
                 if (h != null) h.ModVersion = ModVersion;   // 0.7.0 to 0.7.3 left it empty: peers logged "mod "
@@ -235,8 +275,10 @@ namespace CustomAvatars.Net
             }
 
             // The announce, until every complete peer acknowledged it.
-            var complete = Gate.OtherPlayers.Where(Hs.IsComplete).ToList();
-            if (complete.Count > 0 && NetGate.Allows(Gate, NetProtocol.Type.Announce, Hs.IsComplete, out _))
+            var complete = _complete;
+            complete.Clear();
+            for (var i = 0; i < Gate.OtherPlayers.Count; i++) if (Hs.IsComplete(Gate.OtherPlayers[i])) complete.Add(Gate.OtherPlayers[i]);
+            if (complete.Count > 0 && NetGate.Allows(Gate, NetProtocol.Type.Announce, _isComplete))
             {
                 var a = Ann.Due(now, complete);
                 if (a != null && Send(NetProtocol.Type.Announce, NetProtocol.Encode(a), now))
@@ -246,7 +288,7 @@ namespace CustomAvatars.Net
             // The self-test.
             if (SelfTest && !_echoDone)
             {
-                if (_echoSentAt < 0f && NetGate.Allows(Gate, NetProtocol.Type.Echo, Hs.IsComplete, out _))
+                if (_echoSentAt < 0f && NetGate.Allows(Gate, NetProtocol.Type.Echo, _isComplete))
                 {
                     _echoNonce = _random() | 1u;
                     var ms = (uint)(now * 1000f);
@@ -295,7 +337,7 @@ namespace CustomAvatars.Net
         /// <summary>One face frame from the local face tracking. Returns the packet size, or 0 when nothing went.</summary>
         public int SendFace(IEnumerable<KeyValuePair<string, float>> values, float now)
         {
-            var allowed = NetGate.Allows(Gate, NetProtocol.Type.Face, Hs.IsComplete, out _);
+            var allowed = NetGate.Allows(Gate, NetProtocol.Type.Face, _isComplete);
             if (!allowed && !Loopback) return 0;
             var f = Enc.Next(values, now);
             if (f == null) return 0;
@@ -351,6 +393,7 @@ namespace CustomAvatars.Net
         /// <summary>A new scene or connection, a new session: peers, handshake, the self-test and an automatic stop start over; the announce stays.</summary>
         public void Reset(string why)
         {
+            if (_pendingStopAt >= 0f) { _pendingStopAt = -1f; Log($"the connection closed at the end of the session ({why} followed): a normal end, not a stop"); }
             if (Gate.Stopped) { Log($"the stop of the last session ({Gate.StopReason}) is cleared for the new one"); Gate.Stopped = false; Gate.StopReason = ""; }
             CarrierUsable = null;
             SelfTestLine = "not run";

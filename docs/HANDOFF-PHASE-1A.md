@@ -1,6 +1,6 @@
 # Handoff: After the Fall custom avatars, Phase 1a
 
-Written 2026-11-22 for the agent that implements Phase 1a. Read `atf/README.md` first (plan, conduct rules, recon findings). This file adds what the implementer needs and does not repeat it.
+Written 2026-11-22 for the agent that implements Phase 1a. Read `docs/INVESTIGATION.md` first (plan, conduct rules, recon findings). This file adds what the implementer needs and does not repeat it.
 
 ## Goal of this handoff
 
@@ -8,7 +8,7 @@ Build `atf/AvatarProbe`, a MelonLoader mod that draws a simple figure in place o
 
 ## Rules that are not negotiable
 
-- Follow the conduct rules in `atf/README.md`. In short: local visuals only, nothing sent, no change to anything the game saves or sends, no exception may reach Unity's log (the game uploads errors to Sentry).
+- Follow the conduct rules in `docs/INVESTIGATION.md`. In short: local visuals only, nothing sent, no change to anything the game saves or sends, no exception may reach Unity's log (the game uploads errors to Sentry).
 - The hub is full of strangers. By default the probe acts on the local player's body only. Acting on other bodies is an opt-in setting meant for a solo mission with AI companions.
 - No Harmony patches in this step. Nothing so far has needed one, and no patch has been tried in this game yet.
 - No access to Photon, Firebase, Steam networking or any `Vertigo.Networking` type.

@@ -1,4 +1,4 @@
-CustomAvatars 0.9.1 for After the Fall
+CustomAvatars 0.9.3 for After the Fall
 ======================================
 
 Wear your own avatar in After the Fall: in the hub mirror, and when you look down in first
@@ -92,5 +92,9 @@ If the game ever crashes while the mod's network code runs, the mod notices at t
 and keeps networking off for that run (the panel says so). To try again, delete
     <After the Fall>\UserData\CustomAvatars\net-crash-guard.txt
 and restart the game.
+
+If your avatar's hands follow yours but its fingers do not move, delete
+    <After the Fall>\UserData\CustomAvatars\glove-space.txt
+The mod keeps there how it reads the game's finger data, and decides again without it.
 
 To uninstall, delete Mods\CustomAvatars.dll.

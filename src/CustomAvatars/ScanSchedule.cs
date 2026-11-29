@@ -24,6 +24,7 @@ namespace CustomAvatars
             public string Reason = "";
             public int Runs;
             public int RunsSinceTrigger;
+            public bool GaveUp;
         }
 
         private readonly Dictionary<string, Entry> _entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
@@ -45,7 +46,23 @@ namespace CustomAvatars
             e.Step = 0;
             e.Reason = reason;
             e.RunsSinceTrigger = 0;
+            e.GaveUp = false;
         }
+
+        /// <summary>
+        /// "The object is still missing": a search is wanted unless this kind already gave up since
+        /// its last real trigger. Only <see cref="Trigger"/> (a scene initialised, F3, a found
+        /// object died) starts a search again after a give-up. 0.9.1 restarted the local renderer
+        /// search every 30 s for a whole mission on a client, where there is none.
+        /// </summary>
+        public void Retry(string name, string reason, float now)
+        {
+            var e = Get(name);
+            if (e.Wanted || e.GaveUp) return;
+            Trigger(name, reason, now);
+        }
+
+        public bool GaveUp(string name) => Get(name).GaveUp;
 
         /// <summary>A search that found nothing this many times since its trigger gives up until the next trigger.</summary>
         public int GiveUpAfter = 8;
@@ -74,7 +91,7 @@ namespace CustomAvatars
         public bool NotFound(string name, float now)
         {
             var e = Get(name);
-            if (e.RunsSinceTrigger >= GiveUpAfter) { e.Wanted = false; e.Reason = "gave up until the next trigger"; return false; }
+            if (e.RunsSinceTrigger >= GiveUpAfter) { e.Wanted = false; e.GaveUp = true; e.Reason = "gave up until the next trigger"; return false; }
             e.NextAt = now + Steps[Math.Min(e.Step, Steps.Length - 1)];
             if (e.Step < Steps.Length - 1) e.Step++;
             e.Reason = "nothing found the last time; backing off";
@@ -88,7 +105,7 @@ namespace CustomAvatars
         public string Describe()
         {
             var parts = new List<string>();
-            foreach (var kv in _entries) parts.Add($"{kv.Key} {kv.Value.Runs} runs, {(kv.Value.Wanted ? "searching" : "resolved")}");
+            foreach (var kv in _entries) parts.Add($"{kv.Key} {kv.Value.Runs} runs, {(kv.Value.Wanted ? "searching" : kv.Value.GaveUp ? "gave up until a scene, F3 or a lost object" : "resolved")}");
             return parts.Count == 0 ? "none yet" : string.Join("; ", parts);
         }
     }

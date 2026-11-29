@@ -365,7 +365,7 @@ namespace CustomAvatars
             for (var i = 0; i < _bones.Count; i++)
             {
                 var b = _bones[i];
-                _body.GetBonePosition(b.Game, out b.P, out b.R);
+                Fast.Bone(_body, b.Game, out b.P, out b.R);
             }
             _hips.Avatar.SetPos(bodyPos + (_hips.P - bodyPos) * _hipsFactor);
             var share = Settings.Current.ForearmTwist;
@@ -473,7 +473,7 @@ namespace CustomAvatars
                 Vector3 childPos;
                 var child = FindByGame(b.GameChild);
                 if (child != null) childPos = child.P;
-                else _body.GetBonePosition(b.GameChild, out childPos, out _);
+                else Fast.Bone(_body, b.GameChild, out childPos, out _);
                 var gameDir = childPos - b.P;
                 var avatarDir = b.AvatarChild.Pos() - b.Avatar.Pos();
                 if (gameDir.sqrMagnitude < 1e-10f || avatarDir.sqrMagnitude < 1e-10f) continue;

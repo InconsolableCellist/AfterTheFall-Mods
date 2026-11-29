@@ -81,7 +81,7 @@ namespace CustomAvatars
             foreach (var b in bodies)
             {
                 Vector3 lh, rh;
-                try { b.Body.GetBonePosition(b.LeftHandIndex, out lh, out _); b.Body.GetBonePosition(b.RightHandIndex, out rh, out _); }
+                try { Fast.Bone(b.Body, b.LeftHandIndex, out lh, out _); Fast.Bone(b.Body, b.RightHandIndex, out rh, out _); }
                 catch { continue; }
                 foreach (var p in pairs)
                 {

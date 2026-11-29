@@ -30,6 +30,7 @@ namespace CustomAvatars
         private static delegate* unmanaged<IntPtr, Matrix4x4*, void> _l2w, _w2l;
         private static delegate* unmanaged<IntPtr, byte> _activeInHierarchy, _isVisible, _forceRenderingOff;
         private static delegate* unmanaged<IntPtr, int> _layer;
+        private static delegate* unmanaged<float> _realtime, _delta, _unscaledDelta;
         public static string State { get; private set; } = "not initialised";
 
         // A wrong native call cannot be caught: the game just closes. So the first run that uses
@@ -95,12 +96,15 @@ namespace CustomAvatars
                 _activeInHierarchy = (delegate* unmanaged<IntPtr, byte>)R("UnityEngine.GameObject::get_activeInHierarchy");
                 _layer = (delegate* unmanaged<IntPtr, int>)R("UnityEngine.GameObject::get_layer");
                 _isVisible = (delegate* unmanaged<IntPtr, byte>)R("UnityEngine.Renderer::get_isVisible");
+                _realtime = (delegate* unmanaged<float>)R("UnityEngine.Time::get_realtimeSinceStartup");
+                _delta = (delegate* unmanaged<float>)R("UnityEngine.Time::get_deltaTime");
+                _unscaledDelta = (delegate* unmanaged<float>)R("UnityEngine.Time::get_unscaledDeltaTime");
                 _forceRenderingOff = (delegate* unmanaged<IntPtr, byte>)R("UnityEngine.Renderer::get_forceRenderingOff");
                 var field = IL2CPP.il2cpp_class_get_field_from_name(Il2CppClassPointerStore<UnityEngine.Object>.NativeClassPtr, "m_CachedPtr");
                 if (field != IntPtr.Zero) _cachedPtrOffset = (int)IL2CPP.il2cpp_field_get_offset(field);
                 State = _cachedPtrOffset <= 0 ? "off: m_CachedPtr not found; every read goes through the interop properties"
-                      : missing == 0 ? "on: all 17 native functions resolved"
-                      : $"on, {missing} of 17 native functions not resolved (those use the interop properties)";
+                      : missing == 0 ? "on: all 20 native functions resolved"
+                      : $"on, {missing} of 20 native functions not resolved (those use the interop properties)";
             }
             catch (Exception e) { _cachedPtrOffset = -1; State = $"off: {e.GetType().Name}: {e.Message}"; }
             ModLog.Line($"- {ModLog.Stamp} fast transform access {State}");
@@ -125,6 +129,14 @@ namespace CustomAvatars
         public static Quaternion LRot(this Transform t) { var p = Live(t); if (p == IntPtr.Zero || _getLocalRot == null) return t.localRotation; Quaternion q; _getLocalRot(p, &q); return q; }
         public static Matrix4x4 L2W(this Transform t) { var p = Live(t); if (p == IntPtr.Zero || _l2w == null) return t.localToWorldMatrix; Matrix4x4 m; _l2w(p, &m); return m; }
         public static Matrix4x4 W2L(this Transform t) { var p = Live(t); if (p == IntPtr.Zero || _w2l == null) return t.worldToLocalMatrix; Matrix4x4 m; _w2l(p, &m); return m; }
+        /// <summary>PlayerBodyBehaviour.GetBonePosition into this mod's math types (its out parameters are Unity's).</summary>
+        public static void Bone(Il2CppVertigo.Snowbreed.PlayerBodyBehaviour body, int index, out Vector3 position, out Quaternion rotation)
+        {
+            body.GetBonePosition(index, out UnityEngine.Vector3 p, out UnityEngine.Quaternion q);
+            position = p;
+            rotation = q;
+        }
+
         public static Vector3 Fwd(this Transform t) => t.Rot() * Vector3.forward;
         public static Vector3 Up(this Transform t) => t.Rot() * Vector3.up;
         public static Vector3 Right(this Transform t) => t.Rot() * Vector3.right;
@@ -142,6 +154,11 @@ namespace CustomAvatars
         public static bool ActiveInHierarchy(this GameObject g) { var p = Live(g); if (p == IntPtr.Zero || _activeInHierarchy == null) return g.activeInHierarchy; return _activeInHierarchy(p) != 0; }
         public static int Layer(this GameObject g) { var p = Live(g); if (p == IntPtr.Zero || _layer == null) return g.layer; return _layer(p); }
         public static bool ForceRenderingOff(this Renderer r) { var p = Live(r); if (p == IntPtr.Zero || _forceRenderingOff == null) return r.forceRenderingOff; return _forceRenderingOff(p) != 0; }
+        /// <summary>Unity's clock without the interop's boxed float (static icalls, no object involved).</summary>
+        public static float RealtimeSinceStartup() { if (!_init) Init(); return _cachedPtrOffset > 0 && _realtime != null ? _realtime() : UnityEngine.Time.realtimeSinceStartup; }
+        public static float DeltaTime() { if (!_init) Init(); return _cachedPtrOffset > 0 && _delta != null ? _delta() : UnityEngine.Time.deltaTime; }
+        public static float UnscaledDeltaTime() { if (!_init) Init(); return _cachedPtrOffset > 0 && _unscaledDelta != null ? _unscaledDelta() : UnityEngine.Time.unscaledDeltaTime; }
+
         public static bool Visible(this Renderer r) { var p = Live(r); if (p == IntPtr.Zero || _isVisible == null) return r.isVisible; return _isVisible(p) != 0; }
     }
 }

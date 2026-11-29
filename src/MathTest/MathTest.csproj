@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test of src/CustomAvatars/UnityMath.cs, the mod's allocation-free stand-ins for Unity's math
+    types, against Unity's conventions: quaternion multiply order, rotating vectors, Euler angles in
+    Unity's Z-X-Y order, look and from-to rotations, slerp, matrices stored column by column.
+    Runs without the game or Unity (small stand-ins for the UnityEngine types are in Stubs.cs):
+    dotnet run -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>AtfMathTest</AssemblyName>
+    <RootNamespace>AtfMathTest</RootNamespace>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\CustomAvatars\UnityMath.cs" Link="Shared\UnityMath.cs" />
+    <Compile Include="..\CustomAvatars\HeightEstimate.cs" Link="Shared\HeightEstimate.cs" />
+  </ItemGroup>
+
+</Project>

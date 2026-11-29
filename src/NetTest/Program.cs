@@ -411,8 +411,20 @@ namespace AtfNetTest
             var d = net3.Add(1, true); net3.Add(2, true);
             net3.Session();
             net3.Run(3f);
-            d.S.OnDisconnect(d.S.LastSendAt + 1f, "a test disconnect");
-            Check(d.S.Gate.Stopped, "a disconnect 1 s after a send stops the session");
+            var at = d.S.LastSendAt + 1f;
+            d.S.OnDisconnect(at, "a test disconnect");
+            Check(!d.S.Gate.Stopped, "a disconnect 1 s after a send is not a stop at once (a mission's end looks the same)");
+            d.S.Tick(at + CustomAvatars.Net.NetSession.EndOfSessionSeconds + 0.5f);
+            Check(d.S.Gate.Stopped, "it becomes a stop when no scene change follows within 4 s");
+            var net3b = new FakeNet(33);
+            var d2 = net3b.Add(1, true); net3b.Add(2, true);
+            net3b.Session();
+            net3b.Run(3f);
+            var at2 = d2.S.LastSendAt + 0.2f;
+            d2.S.OnDisconnect(at2, "the game connection closed");
+            d2.S.Reset("scene `Loading`");
+            d2.S.Tick(at2 + 10f);
+            Check(!d2.S.Gate.Stopped && d2.Log.Exists(l => l.Contains("a normal end, not a stop")), "a disconnect followed by a scene change is a normal session end (the 0.9.2 mission end)");
             var e = net3.Nodes[1];
             e.S.OnDisconnect(e.S.LastSendAt + 30f, "a late disconnect");
             Check(!e.S.Gate.Stopped, "a disconnect 30 s after the last send does not");
@@ -668,6 +680,24 @@ namespace AtfNetTest
             Check(times.Count + 1 == s.GiveUpAfter && !s.Wanted("bodies"), $"after {s.GiveUpAfter} empty runs (one before the loop) it gives up until the next trigger ({times.Count} runs in {times[times.Count - 1]:0} s)");
             s.Trigger("bodies", "F3", now);
             Check(s.Due("bodies", now, ++frame, out var w2) && w2 == "F3", "a new trigger starts again at once");
+
+            // 0.9.2: after a give-up, "still missing" (Retry) does not start it again; only a real trigger does.
+            var g = new CustomAvatars.ScanSchedule();
+            float gt = 0f; long gf = 1000;
+            g.Trigger("local renderer", "scene", gt);
+            var gRuns = 0;
+            for (var i = 0; i < 40000; i++)
+            {
+                gt += 1f / 120f; gf++;
+                g.Retry("local renderer", "no LocalPlayerRendererBehaviour yet", gt);   // asked every frame, as the mod's once-a-second check would
+                if (g.Due("local renderer", gt, gf, out _)) { gRuns++; g.NotFound("local renderer", gt); }
+            }
+            Check(gRuns == g.GiveUpAfter && g.GaveUp("local renderer") && !g.Wanted("local renderer"), $"a search that gave up stays given up for {gt:0} s of Retry calls ({gRuns} runs in all)");
+            g.Trigger("local renderer", "a scene was initialised", gt);
+            Check(!g.GaveUp("local renderer") && g.Due("local renderer", gt, ++gf, out var gw) && gw == "a scene was initialised", "a real trigger starts it again");
+            var r2 = new CustomAvatars.ScanSchedule();
+            r2.Retry("hands", "none named", 0f);
+            Check(r2.Due("hands", 0f, 1, out _), "Retry on a kind that never gave up asks for a search");
 
             // Steady state: no search at all over ten minutes once everything is found.
             var steady = new CustomAvatars.ScanSchedule();

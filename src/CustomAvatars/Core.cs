@@ -4,7 +4,7 @@ using CustomAvatars;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Core), "CustomAvatars", "0.9.1", "Foxipso")]
+[assembly: MelonInfo(typeof(Core), "CustomAvatars", "0.9.3", "Foxipso")]
 [assembly: MelonGame("Vertigo Games", "AfterTheFall")]
 
 namespace CustomAvatars
@@ -28,7 +28,7 @@ namespace CustomAvatars
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.9.1";
+        public const string Version = "0.9.3";
         private const float ScanInterval = 1f;
 
         public static Core Instance { get; private set; }
@@ -49,6 +49,7 @@ namespace CustomAvatars
                                 "the only other change to game objects is forceRenderingOff on the mesh of a body that wears an avatar, undone afterwards.");
                 ModLog.Line($"- status page: `{Status.FilePath}`, settings: `{Settings.FilePath}`, material table: `{MaterialTable.FilePath}`, avatars: `{AvatarSource.AvatarsDir}`");
                 Settings.Poll(0f, true);
+                _wasEnabled = Settings.Current.Enabled;
                 MaterialTable.Poll(0f, true);
                 _rebuildKey = Settings.Current.RebuildKey();
                 ApplyCallbackSetting();
@@ -83,6 +84,7 @@ namespace CustomAvatars
                 CameraWatch.OnScene();
                 LocalRig.OnScene();
                 Gloves.OnScene();
+                FirstPerson.ResetHeight($"scene `{sceneName}`");
                 _nextScan = 0f;
             }
             catch (Exception e) { ModLog.Fail("OnSceneWasInitialized", e); }
@@ -109,27 +111,42 @@ namespace CustomAvatars
                 Perf.EndFrame(now, Clock.UnscaledDt);
                 Fast.Tick(now);
                 var t = Perf.Begin();
+                var w = Slow.Start();
+                var sm = Perf.SubBegin();
                 if (Settings.Poll(now)) OnSettingsChanged();
                 if (MaterialTable.Poll(now)) AvatarSource.Assets?.RebuildMaterials("materials.txt changed");
+                w = Slow.Check("settings and material files", w);
+                Perf.SubEnd(Perf.Sub.SettingsFiles, sm);
 
+                sm = Perf.SubBegin();
                 try { AvatarSource.Tick(now); }
                 catch (Exception e) { ModLog.Fail("loading the avatar", e); }
+                w = Slow.Check("loading or building your avatar (within build_budget_ms)", w);
                 try { AvatarLibrary.Tick(now); }
                 catch (Exception e) { ModLog.Fail("loading the avatars for others", e); }
+                Slow.Check("loading or building another player's avatar", w);
+                Perf.SubEnd(Perf.Sub.AvatarLoad, sm);
                 Perf.End(Perf.Part.Scans, t);
 
                 t = Perf.Begin();
-                try { NetWatch.Tick(now); }
+                try { if (Settings.Current.Net) NetWatch.Tick(now); }
                 catch (Exception e) { ModLog.Fail("Net: watching the network", e); }
                 Net.NetSync.Tick(now);
                 Perf.End(Perf.Part.Net, t);
 
                 t = Perf.Begin();
+                w = Slow.Start();
+                sm = Perf.SubBegin();
                 try { CameraWatch.Refresh(now); }
                 catch (Exception e) { ModLog.Fail("watching the cameras", e); }
+                w = Slow.Check("the cameras (main camera, mirrors)", w);
+                Perf.SubEnd(Perf.Sub.Cameras, sm);
 
+                sm = Perf.SubBegin();
                 try { LocalRig.Refresh(now); }
                 catch (Exception e) { ModLog.Fail("finding the local rig", e); }
+                Slow.Check("the local rig (play space, renderer switch, local pawn)", w);
+                Perf.SubEnd(Perf.Sub.LocalRig, sm);
                 Perf.End(Perf.Part.Scans, t);
 
                 t = Perf.Begin();
@@ -143,20 +160,32 @@ namespace CustomAvatars
                     _nextScan = now + ScanInterval;
                     ApplyCallbackSetting();
                     t = Perf.Begin();
+                    w = Slow.Start();
+                    var bm = Perf.SubBegin();
                     Bodies.Scan(CameraWatch.Main);
+                    w = Slow.Check("the bodies' once-a-second check", w);
+                    Perf.SubEnd(Perf.Sub.BodyScan, bm);
+                    bm = Perf.SubBegin();
                     // After a rebuild (F7 or a held T-pose) nothing is built for a second, so the
                     // new instances are built from a clean start, as the other game's re-wear does.
                     var held = now < _holdBuildsUntil;
                     var built = !held && Bodies.Sync();
+                    w = Slow.Check(built ? "building an avatar on a body" : "putting avatars on and off bodies", w);
+                    Perf.SubEnd(Perf.Sub.BodySync, bm);
+                    bm = Perf.SubBegin();
                     Bodies.CheckAll();
+                    Slow.Check("the avatars' once-a-second check", w);
+                    Perf.SubEnd(Perf.Sub.BodyCheck, bm);
                     Perf.End(Perf.Part.Scans, t);
                     t = Perf.Begin();
                     try { if (Bodies.OthersWearing > 0) RemoteHands.Scan(); }
                     catch (Exception e) { ModLog.Fail("pairing the other bodies' hands", e); }
                     Perf.End(Perf.Part.Hands, t);
                     t = Perf.Begin();
+                    bm = Perf.SubBegin();
                     try { if (!held) FirstPerson.Sync(!built); FirstPerson.CheckOncePerSecond(); }
                     catch (Exception e) { ModLog.Fail("the first-person avatar", e); }
+                    Perf.SubEnd(Perf.Sub.FirstPersonSecond, bm);
                     Perf.End(Perf.Part.Local, t);
                 }
 
@@ -203,10 +232,14 @@ namespace CustomAvatars
         {
             if (_quitting) return;
             var t = Perf.Begin();
+            var gm = Perf.SubBegin();
             try { if (Settings.Current.Enabled) Gloves.Update(); }
             catch (Exception e) { ModLog.Fail("reading the gloves", e); }
+            Perf.SubEnd(Perf.Sub.GloveRead, gm);
+            gm = Perf.SubBegin();
             try { RemoteHands.Update(); }
             catch (Exception e) { ModLog.Fail("reading the other bodies' gloves", e); }
+            Perf.SubEnd(Perf.Sub.RemoteGloves, gm);
             Perf.End(Perf.Part.Hands, t);
             try { Bodies.DriveAll(); }
             catch (Exception e) { ModLog.Fail("OnLateUpdate", e); }
@@ -260,7 +293,7 @@ namespace CustomAvatars
         private void WatchTpose(float now)
         {
             if (!Settings.Current.TposeRebind || !Settings.Current.Enabled || !LocalRig.Ready || !Interop.Alive(LocalRig.LeftController) || !Interop.Alive(LocalRig.RightController)) { _tposeSince = -1f; return; }
-            var cam = LocalRig.Head.transform.Pos();
+            var cam = LocalRig.HeadTr.Pos();
             var l = LocalRig.LeftController.Pos();
             var r = LocalRig.RightController.Pos();
             var height = cam.y - FirstPerson.LastFloor;
@@ -300,8 +333,19 @@ namespace CustomAvatars
             catch { /* a GUI exception every frame would bury the log */ }
         }
 
+        private bool _wasEnabled = true;
+
         private void OnSettingsChanged()
         {
+            var enabled = Settings.Current.Enabled;
+            if (enabled && !_wasEnabled)
+            {
+                // F3 turned your avatar on: a real trigger for the searches that stay quiet while it is off.
+                LocalRig.OnAvatarOn();
+                Scans.Trigger("hands", "F3 (your avatar on)");
+                Scans.Trigger("mirrors", "F3 (your avatar on)");
+            }
+            _wasEnabled = enabled;
             ApplyCallbackSetting();
             var key = Settings.Current.RebuildKey();
             if (key != _rebuildKey)

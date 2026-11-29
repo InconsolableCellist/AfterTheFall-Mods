@@ -296,14 +296,20 @@ namespace AtfGloveMath
         {
             public bool Pass;
             public float Median, Spread, Near;
+            /// <summary>The one bone farthest from the common fraction, left out of <see cref="Spread"/>.</summary>
+            public float Outlier;
+            public int OutlierBone;
             public int Bones;
             public string Text;
         }
 
         /// <summary>
         /// One reading tested against one frame: every bone (except those hanging from the root)
-        /// must keep one common fraction of its rest length, and the wrist must sit within
-        /// 0.35 m of the hand object. <paramref name="handToWorld"/> is the hand object's
+        /// must keep one common fraction of its rest length within 10 %, and the wrist must sit
+        /// within 0.35 m of the hand object. One bone may be off by up to 30 %: in the hub, with
+        /// Valve Index controllers and an open hand, one bone (16) read 1.12 to 1.13 of its rest
+        /// length in every frame while all the others read 1.00, and 0.9.2 failed the decision
+        /// on that alone. A wrong reading misses by far more (twice the length, or metres away). <paramref name="handToWorld"/> is the hand object's
         /// local-to-world matrix, <paramref name="handScale"/> its world scale.
         /// </summary>
         public static Score ScoreReading(SpaceKind kind, M4[] raw, M4[] bindInverse, int[] parent, int root, int wrist, V3[] rest,
@@ -333,11 +339,19 @@ namespace AtfGloveMath
             if (ratios.Count < 4) { s.Text = $"{kind}: too few bones ({ratios.Count})"; return s; }
             ratios.Sort();
             s.Median = ratios[ratios.Count / 2];
-            foreach (var r in ratios) s.Spread = Math.Max(s.Spread, Math.Abs(r / Math.Max(1e-6f, s.Median) - 1f));
+            // The largest deviation is the outlier; the spread is the largest of the rest.
+            s.OutlierBone = -1;
+            foreach (var (bone, r) in byBone)
+            {
+                var d = Math.Abs(r / Math.Max(1e-6f, s.Median) - 1f);
+                if (d > s.Outlier) { s.Spread = Math.Max(s.Spread, s.Outlier); s.Outlier = d; s.OutlierBone = bone; }
+                else s.Spread = Math.Max(s.Spread, d);
+            }
             s.Near = (pos[wrist] - handToWorld.Translation).Length;
-            s.Pass = s.Median > 0.01f && s.Median < 100f && s.Spread < 0.1f && s.Near < 0.35f;
+            s.Pass = s.Median > 0.01f && s.Median < 100f && s.Spread < 0.1f && s.Outlier < 0.3f && s.Near < 0.35f;
             var worst = "";
-            if (s.Spread >= 0.1f)
+            if (s.Outlier >= 0.1f && s.Spread < 0.1f && s.Outlier < 0.3f) worst = $"; one bone allowed off: bone {s.OutlierBone} {s.Outlier * 100f:0}%";
+            else if (s.Spread >= 0.1f || s.Outlier >= 0.3f)
             {
                 byBone.Sort((x, y) => Math.Abs(y.ratio / s.Median - 1f).CompareTo(Math.Abs(x.ratio / s.Median - 1f)));
                 var parts = new List<string>();

@@ -132,10 +132,12 @@ namespace CustomAvatars
 
             ApplyLayer();
             CheckVanilla();
+            _mathCheck = new MathCheck($"avatar #{Number} `{Assets.Name}`");
             return true;
         }
 
         private int _frame;
+        private MathCheck _mathCheck;
         private bool _init, _initKnown;
         private bool _wasDetailed = true;
 
@@ -165,10 +167,11 @@ namespace CustomAvatars
             var body = Owner.Body;
             var show = false;
             // IsAnimationInitialized is a game property (boxed through il2cpp_runtime_invoke): read
-            // every sixth frame while shown, every frame otherwise so the avatar appears at once.
+            // every fifteenth frame while shown, every third otherwise (0.9.2 read it every frame
+            // while hidden, one boxed bool a frame for each hidden avatar).
             if (Interop.Alive(body) && Owner.Go.ActiveInHierarchy())
             {
-                if (!Shown || _frame % 6 == 0 || !_initKnown)
+                if (_frame % (Shown ? 15 : 3) == 0 || !_initKnown)
                 {
                     try { _init = body.IsAnimationInitialized; } catch { _init = false; }
                     _initKnown = true;
@@ -187,7 +190,7 @@ namespace CustomAvatars
                                 $"{(show ? $", body layer {Owner.Go.layer} ({LayerMask.LayerToName(Owner.Go.layer)})" : "")}");
             }
 
-            CheckVanilla();
+            { var __m = Perf.SubBegin(); CheckVanilla(); Perf.SubEnd(Perf.Sub.Vanilla, __m); }
             if (!show) return;
 
             ApplyLayer();
@@ -196,20 +199,21 @@ namespace CustomAvatars
             // Not drawn by any camera: posed every fourth frame only, enough to keep its bounds
             // (which follow the root bone) where the body is, so it is drawn again when it comes into view.
             if (!DrawnNow && Owner != Bodies.Local && _frame % 4 != 0) return;
-            _rig.Drive();
+            { var __m = Perf.SubBegin(); _rig.Drive(); Perf.SubEnd(Perf.Sub.Retarget, __m); }
             if (!Detailed) { _wasDetailed = false; return; }
             if (!_wasDetailed) { _wasDetailed = true; _springs?.Reset(); }
-            if (Settings.Current.MirrorCorrection) _rig.Correct();
+            { var __m = Perf.SubBegin(); if (Settings.Current.MirrorCorrection) _rig.Correct(); Perf.SubEnd(Perf.Sub.Correction, __m); }
             if (_hands != null)
             {
-                if (Owner == Bodies.Local) _hands.ApplyFingersOnly(Gloves.Left, Gloves.Right);
+                if (Owner == Bodies.Local) { var __f = Perf.SubBegin(); _hands.ApplyFingersOnly(Gloves.Left, Gloves.Right); Perf.SubEnd(Perf.Sub.Fingers, __f); }
                 else
                 {
                     // Another body: its own gloves, once RemoteHands has paired them with it.
                     var pair = RemoteHands.For(Owner);
-                    if (pair?.Left != null && pair.Right != null) _hands.ApplyFingersOnly(pair.Left, pair.Right);
+                    if (pair?.Left != null && pair.Right != null) { var __f = Perf.SubBegin(); _hands.ApplyFingersOnly(pair.Left, pair.Right); Perf.SubEnd(Perf.Sub.Fingers, __f); }
                 }
             }
+            _mathCheck?.Step(_model.Nodes);
             // Last, once the pose is final.
             if (Settings.Current.SpringBones && _springs != null)
             {
@@ -357,10 +361,11 @@ namespace CustomAvatars
                 ModLog.Headline($"{ModLog.Stamp} avatar #{Number} drawn by a camera for the first time (layer {Layer} {LayerMask.LayerToName(Layer)})");
             }
 
-            var line = _rig.Sample();
-            // The per-second pose lines: the first three per avatar, then only with log_verbose.
+            // The per-second pose lines: the first three per avatar, then only with log_verbose
+            // (the line itself is built only then: it is a few hundred bytes of text).
             if (_poseLines++ < 3 || (Settings.Current.LogVerbose && _poseLines < MaxPoseLines))
             {
+                var line = _rig.Sample();
                 ModLog.Line($"- {ModLog.Stamp} avatar #{Number} pose: {line}");
                 if (_springs != null && _springs.ChainCount > 0) ModLog.Line($"  - spring bones: {(Settings.Current.SpringBones ? _springs.Sample() : "off (spring_bones = off)")}");
                 ModLog.Line($"  - {_rig.CorrectionLine}{(_hands != null && Owner == Bodies.Local ? "; fingers: " + _hands.FingerLine + $"; curls L {_hands.CurlLine(_hands.Left, Gloves.Left)}; R {_hands.CurlLine(_hands.Right, Gloves.Right)}" : "")}");

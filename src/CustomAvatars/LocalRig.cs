@@ -16,7 +16,10 @@ namespace CustomAvatars
     public static class LocalRig
     {
         public static PlaySpaceBehaviour PlaySpace { get; private set; }
-        public static Camera Head { get; private set; }
+        public static Camera Head { get => _head; private set { _head = value; HeadTr = value != null ? value.transform : null; } }
+        private static Camera _head;
+        /// <summary>The head camera's transform, fetched once when the camera is found.</summary>
+        public static Transform HeadTr { get; private set; }
         public static Transform LeftController { get; private set; }
         public static Transform RightController { get; private set; }
         public static Transform Base { get; private set; }
@@ -37,7 +40,7 @@ namespace CustomAvatars
         private static int _playSpaceId, _rendererId;
         private static (IntPtr, IntPtr, IntPtr) _hintKey;
         private static bool _nearClipLogged;
-        private static float _nextRefresh, _lastPlaySpaceTrigger = -100f, _lastRendererTrigger = -100f;
+        private static float _nextRefresh;
 
         public static bool Ready => Interop.Alive(Head) && Interop.Alive(PlaySpace);
 
@@ -52,20 +55,75 @@ namespace CustomAvatars
         {
             if (now < _nextRefresh) return;
             _nextRefresh = now + 1f;
-            if (!(Interop.Alive(PlaySpace) && Interop.Alive(Head)))
+            // With your avatar off nothing here is needed: no search, no hint reads (0.9.1 kept
+            // searching for the local renderer through a whole mission with the avatar off).
+            if (!Settings.Current.Enabled) return;
+            var spaceAlive = Interop.Alive(PlaySpace) && Interop.Alive(Head);
+            if (!spaceAlive)
             {
-                if (!Scans.Schedule.Wanted("play space") && now - _lastPlaySpaceTrigger > 30f) { _lastPlaySpaceTrigger = now; Scans.Trigger("play space", PlaySpace == null ? "no play space yet" : "the play space was destroyed"); }
+                // A found play space that died is a real trigger; "still none" only asks again until a give-up.
+                if (_hadPlaySpace) { _hadPlaySpace = false; Scans.Trigger("play space", "the play space was destroyed"); }
+                else Scans.Retry("play space", "no play space yet");
                 if (Scans.Due("play space", out var why)) FindPlaySpace(why);
+                _hadPlaySpace = Interop.Alive(PlaySpace);
             }
-            if (!Interop.Alive(Renderer) && !Scans.Schedule.Wanted("local renderer") && now - _lastRendererTrigger > 30f)
+            else { _hadPlaySpace = true; if (Scans.Schedule.Wanted("play space")) Scans.Schedule.Found("play space"); }
+            if (!Interop.Alive(Renderer))
             {
-                _lastRendererTrigger = now;
-                Scans.Trigger("local renderer", Renderer == null ? "no LocalPlayerRendererBehaviour yet" : "it was destroyed");
+                if (_hadRenderer) { _hadRenderer = false; Scans.Trigger("local renderer", "it was destroyed"); }
+                else Scans.Retry("local renderer", "no LocalPlayerRendererBehaviour yet");
             }
             if (Scans.Due("local renderer", out var rwhy)) FindRenderer(rwhy);
+            _hadRenderer = Interop.Alive(Renderer);
             if (Interop.Alive(Renderer)) ReadHints(Renderer);
             else { BodyHint = null; LeftHandHint = RightHandHint = null; }
-            if (Settings.Current.Enabled && (BodyHint == null || LeftHandHint == null || RightHandHint == null)) ReadLocalPawn();
+            if (BodyHint == null || LeftHandHint == null || RightHandHint == null) ReadLocalPawn();
+            ReadGameScale();
+        }
+
+        /// <summary>
+        /// The game's own body scale for the local player: PlayerBodyScaler.currentScale (the
+        /// game clamps it to 0.9..1.1 from your measured height), reached as
+        /// LocalPawn.SnowbreedPlayerBodyIKModule.AnimatedPlayerBodyIkView.playerBodyScaler. NaN
+        /// when any link is missing or the value is outside 0.85..1.15. Field reads only (no
+        /// method call), once a second, inside a crash guard.
+        /// </summary>
+        public static float GameScale { get; private set; } = float.NaN;
+        private static Il2CppVertigo.PlayerBody.PlayerBodyScaler _scaler;
+        private static int _scaleLines;
+
+        private static void ReadGameScale()
+        {
+            if (!Net.NetGuard.Enter("game body scale")) { GameScale = float.NaN; return; }
+            try
+            {
+                if (_scaler == null)
+                {
+                    Il2CppVertigo.Snowbreed.Client.ClientGame game = null;
+                    try { if (Il2CppVertigo.Snowbreed.Client.ClientGame.Exists) game = Il2CppVertigo.Snowbreed.Client.ClientGame.Instance; } catch { }
+                    var pawn = game == null ? null : NetWatch.Find<SnowbreedPlayerGameSystem>(game)?.LocalPawn?.TryCast<ClientPlayerEntity>();
+                    var module = pawn?.SnowbreedPlayerBodyIKModule;
+                    _scaler = module?.AnimatedPlayerBodyIkView?.playerBodyScaler;
+                    if (_scaler == null) { GameScale = float.NaN; return; }
+                }
+                var v = _scaler.currentScale;
+                var was = GameScale;
+                GameScale = v >= 0.85f && v <= 1.15f ? v : float.NaN;
+                if ((float.IsNaN(was) != float.IsNaN(GameScale) || (!float.IsNaN(was) && Math.Abs(was - GameScale) > 0.005f)) && _scaleLines++ < 20)
+                    ModLog.Line($"- {ModLog.Stamp} the game's PlayerBodyScaler for you: scale {v:0.###} (character height {_scaler.characterHeight:0.###} m, player height {_scaler.playerHeight:0.###} m, auto scaling {(_scaler.allowAutoScaling ? "on" : "off")}){(float.IsNaN(GameScale) ? ", outside 0.85..1.15 so not used" : "")}");
+            }
+            catch (Exception e) { _scaler = null; GameScale = float.NaN; if (_scaleLines++ < 20) ModLog.Fail("reading the game's body scale", e); }
+            finally { Net.NetGuard.Leave("game body scale"); }
+        }
+
+        private static bool _hadPlaySpace, _hadRenderer;
+
+        /// <summary>F3 turned your avatar on: a real trigger for both searches.</summary>
+        public static void OnAvatarOn()
+        {
+            if (!(Interop.Alive(PlaySpace) && Interop.Alive(Head))) Scans.Trigger("play space", "F3 (your avatar on)");
+            if (!Interop.Alive(Renderer)) Scans.Trigger("local renderer", "F3 (your avatar on)");
+            _nextRefresh = 0f;
         }
 
         public static string HintSource { get; private set; } = "none";
@@ -229,9 +287,10 @@ namespace CustomAvatars
         public static void OnScene()
         {
             _nextRefresh = 0f;
+            _scaler = null;
+            GameScale = float.NaN;
             Scans.Trigger("play space", "a scene was initialised");
             Scans.Trigger("local renderer", "a scene was initialised");
-            _lastPlaySpaceTrigger = _lastRendererTrigger = Clock.Now;
         }
     }
 }

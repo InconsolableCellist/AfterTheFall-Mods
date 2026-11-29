@@ -1,6 +1,6 @@
 # Handoff: After the Fall custom avatars, step C (first-person avatar and avatar hands)
 
-Written 2026-11-22. Read first: `/CLAUDE.md`, `atf/README.md`, `atf/HANDOFF-STEP-B.md`, `atf/CustomAvatars/README.md` and the code in `atf/CustomAvatars/`. This file covers only what is new. You are extending `AtfCustomAvatars` from 0.1.0 to 0.2.0.
+Written 2026-11-22. Read first: `/CLAUDE.md`, `docs/INVESTIGATION.md`, `atf/HANDOFF-STEP-B.md`, `atf/CustomAvatars/README.md` and the code in `atf/CustomAvatars/`. This file covers only what is new. You are extending `AtfCustomAvatars` from 0.1.0 to 0.2.0.
 
 ## Where things stand (headset session, 2026-11-22 20:47)
 
@@ -106,5 +106,5 @@ Keep `status.md` to one page and put the detail in the session log.
 - Derive from data. No hardcoded bone indices, layer numbers, heights or one avatar's values.
 - Do not commit, do not push, no AI attribution anywhere.
 - Build with `dotnet.exe build -c Release -nologo -v q` in `atf/CustomAvatars`, zero errors and zero warnings. Run `atf/FormatTest` if you touch the format (you should not need to). The game cannot be run by you.
-- Bump the version to 0.2.0 in the MelonInfo, the README title and the status header. Update the 1a-B and 1b rows of the phase table in `atf/README.md`.
+- Bump the version to 0.2.0 in the MelonInfo, the README title and the status header. Update the 1a-B and 1b rows of the phase table in `docs/INVESTIGATION.md`.
 - In the final report: files changed, settings added with defaults, what was copied from `src/` and what was changed in the copy, what is verified by compilation only, every assumption the headset session must confirm, and anything in this handoff that turned out wrong.

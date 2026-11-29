@@ -113,12 +113,37 @@ namespace CustomAvatars.Face
             return message;
         }
 
+        // The addresses and type tags repeat in every datagram (VRCFaceTracking sends the same
+        // hundred parameters 60 times a second): each distinct one is made into a string once and
+        // reused, so parsing allocates nothing in steady state (0.9.1 made two strings per message).
+        private static readonly System.Collections.Generic.Dictionary<ulong, string> Interned = new System.Collections.Generic.Dictionary<ulong, string>();
+        private static readonly object InternLock = new object();
+
+        private static string Intern(byte[] data, int start, int length)
+        {
+            var h = 1469598103934665603UL;
+            for (var i = 0; i < length; i++) h = (h ^ data[start + i]) * 1099511628211UL;
+            h ^= (ulong)length << 56;
+            lock (InternLock)
+            {
+                if (Interned.TryGetValue(h, out var s) && s.Length == length)
+                {
+                    var same = true;
+                    for (var i = 0; i < length && same; i++) same = s[i] == data[start + i];
+                    if (same) return s;
+                }
+                s = Encoding.ASCII.GetString(data, start, length);
+                if (Interned.Count < 4096) Interned[h] = s;
+                return s;
+            }
+        }
+
         private static string ReadString(byte[] data, ref int offset, int end)
         {
             var start = offset;
             while (offset < end && data[offset] != 0) offset++;
             if (offset >= end) return null;
-            var text = Encoding.ASCII.GetString(data, start, offset - start);
+            var text = Intern(data, start, offset - start);
             offset = start + Pad(offset - start + 1);   // include the terminator, then pad to 4
             return text;
         }

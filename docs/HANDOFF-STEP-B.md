@@ -1,6 +1,6 @@
 # Handoff: After the Fall custom avatars, step B (a real avatar at the mirror)
 
-Written 2026-11-22. Read first, in this order: `/CLAUDE.md`, `atf/README.md`, `atf/HANDOFF-PHASE-1A.md` (rules, environment and interop facts all still apply), then `atf/AvatarProbe/` (working code for this game: bone table, local-body detection, hiding the vanilla body, figure lifecycle, settings file, logging). This file covers only what is new.
+Written 2026-11-22. Read first, in this order: `/CLAUDE.md`, `docs/INVESTIGATION.md`, `atf/HANDOFF-PHASE-1A.md` (rules, environment and interop facts all still apply), then `atf/AvatarProbe/` (working code for this game: bone table, local-body detection, hiding the vanilla body, figure lifecycle, settings file, logging). This file covers only what is new.
 
 ## Why this design
 

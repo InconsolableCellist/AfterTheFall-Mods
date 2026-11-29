@@ -78,7 +78,8 @@ namespace CustomAvatars
             // The two scene-wide searches for the mirror cameras and the mirrors: only after a scene
             // was initialised or the main camera changed, with back-off while there is no mirror,
             // giving up after about a minute (a mission has none). 0.8.2 ran them every 2 s.
-            if (!Scans.Due("mirrors", out var why)) return;
+            // The mirrors matter only for finding your body when the game does not name it, and only with your avatar on.
+            if (!Settings.Current.Enabled || !Scans.Due("mirrors", out var why)) return;
             var t0 = Scans.Start();
             MirrorCameras.Clear();
             var cams = Resources.FindObjectsOfTypeAll<Camera>();

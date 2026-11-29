@@ -43,7 +43,16 @@ namespace CustomAvatars
 
         private static float _multiplier = 1f, _floor, _avatarHead = 1f;
         private static string _scaleSource = "", _floorSource = "";
-        private static float _heldHead = float.NaN, _heldCandidate = float.NaN, _heldSince;
+        private static float _heldHead = float.NaN;
+        /// <summary>Your standing head height above the floor (HeightEstimate.cs), reset at every scene, rebuild, F2 and F3.</summary>
+        public static readonly HeightEstimate Height = new HeightEstimate();
+        private static bool _floorAgreed;
+
+        public static void ResetHeight(string why)
+        {
+            Height.Reset(Clock.Now);
+            ModLog.Line($"- {ModLog.Stamp} first person: the standing-height estimate starts over ({why})");
+        }
         private static float _lastBodyScale = float.NaN;
         private static bool _lastBodyActive;
         private static bool _usableLeft, _usableRight;
@@ -76,6 +85,7 @@ namespace CustomAvatars
 
         private static void Create(AvatarAssets assets)
         {
+            ResetHeight("the first-person avatar is built: a scene, a rebuild, F2 or F3");
             var number = ++_built;
             ModLog.Section($"{ModLog.Stamp} first-person avatar #{number}");
             var log = new List<string>();
@@ -168,13 +178,19 @@ namespace CustomAvatars
 
             if (Clock.Frame % 60 == 0) ChooseLayer();
             Model.RefreshMaterials();
-            var cam = LocalRig.Head.transform;
+            var cam = LocalRig.HeadTr;
+            var __fl = Perf.SubBegin();
             _floor = Floor();
             _multiplier = Multiplier(cam.Pos().y - _floor);
+            Perf.SubEnd(Perf.Sub.Floor, __fl);
 
+            var __tg = Perf.SubBegin();
             var l = Target(true, out _usableLeft);
             var r = Target(false, out _usableRight);
+            Perf.SubEnd(Perf.Sub.HandTargets, __tg);
+            var __bs = Perf.SubBegin();
             _solver.Solve(cam.Pos(), cam.Rot(), _floor, _multiplier, Clock.Dt, l, r);
+            Perf.SubEnd(Perf.Sub.BodySolve, __bs);
             if (_hands.Usable(_hands.Left, Gloves.Left)) _hands.ApplyFingers(_hands.Left, Gloves.Left, Gloves.Left.Frame);
             if (_hands.Usable(_hands.Right, Gloves.Right)) _hands.ApplyFingers(_hands.Right, Gloves.Right, Gloves.Right.Frame);
             _meshes?.Update(Settings.Current.FirstPersonBody, Settings.Current.FpKeepWeight, Settings.Current.BuildBudgetMs);
@@ -188,7 +204,9 @@ namespace CustomAvatars
                 _curlAfterApply[0] = _hands.CurlLine(_hands.Left, Gloves.Left);
                 _curlAfterApply[1] = _hands.CurlLine(_hands.Right, Gloves.Right);
             }
+            var __h = Perf.SubBegin();
             Hider.Apply(_usableLeft, _usableRight);
+            Perf.SubEnd(Perf.Sub.Hider, __h);
             WorstHeadMiss = Math.Max(WorstHeadMiss, _solver.HeadMiss);
         }
 
@@ -314,6 +332,35 @@ namespace CustomAvatars
         /// <summary>Every 30th frame: the frame the per-frame code also writes its text for the log and status page.</summary>
         private static bool TextFrame => Clock.Frame % 30 == 0;
 
+        private static Transform _bodyTr;
+        private static GameObject _bodyGo;
+        private static IntPtr _bodyTrOf;
+        private static bool _bodyActive, _bodyInit;
+        private static long _bodyActiveFrame = -1, _bodyInitFrame = -100;
+
+        /// <summary>
+        /// The local body active and its animation initialised: read once per frame for both users,
+        /// and the game's IsAnimationInitialized (boxed through the interop) every tenth frame.
+        /// </summary>
+        private static bool BodyActive(Il2CppVertigo.Snowbreed.PlayerBodyBehaviour body)
+        {
+            if (_bodyActiveFrame == Clock.Frame) return _bodyActive;
+            _bodyActiveFrame = Clock.Frame;
+            BodyTr(body);
+            var active = _bodyGo.ActiveInHierarchy();
+            if (!active) { _bodyInitFrame = -100; _bodyActive = false; return false; }
+            if (Clock.Frame - _bodyInitFrame >= 10) { _bodyInitFrame = Clock.Frame; try { _bodyInit = body.IsAnimationInitialized; } catch { _bodyInit = false; } }
+            _bodyActive = _bodyInit;
+            return _bodyActive;
+        }
+
+        /// <summary>The body's transform, fetched once per body object (each `.transform` call makes a new wrapper).</summary>
+        private static Transform BodyTr(Il2CppVertigo.Snowbreed.PlayerBodyBehaviour body)
+        {
+            if (body.Pointer != _bodyTrOf || !Interop.Alive(_bodyTr)) { _bodyTr = body.transform; _bodyGo = body.gameObject; _bodyTrOf = body.Pointer; _bodyActiveFrame = -1; _bodyInitFrame = -100; }
+            return _bodyTr;
+        }
+
         private static float Floor()
         {
             var body = Bodies.Local?.Body ?? LocalRig.BodyHint;
@@ -323,13 +370,13 @@ namespace CustomAvatars
             {
                 if (Interop.Alive(body))
                 {
-                    bodyY = body.transform.Pos().y;
-                    bodyActive = body.gameObject.ActiveInHierarchy() && body.IsAnimationInitialized;
+                    bodyY = BodyTr(body).Pos().y;
+                    bodyActive = BodyActive(body);
                 }
             }
             catch { }
             var baseY = Interop.Alive(LocalRig.Base) ? LocalRig.Base.Pos().y : float.NaN;
-            var cam = LocalRig.Head.transform.Pos();
+            var cam = LocalRig.HeadTr.Pos();
             var now = Clock.Now;
 
             // Learn the base-to-ground offset while the body stands on the ground.
@@ -349,7 +396,8 @@ namespace CustomAvatars
             else _activeSince = -1f;
 
             // The ray, every frame: cheap, and it follows uneven ground.
-            if (Clock.Frame != _rayFrame)
+            // Every third frame: the ray's bool result is boxed through the interop.
+            if (Clock.Frame - _rayFrame >= 3)
             {
                 _rayFrame = Clock.Frame;
                 _rayY = float.NaN;
@@ -361,7 +409,7 @@ namespace CustomAvatars
                     if (bodyLayer >= 0) mask &= ~(1 << bodyLayer);
                     if (Physics.Raycast(cam, Vector3.down, out var hit, 3f, mask, QueryTriggerInteraction.Ignore))
                     {
-                        _rayY = hit.point.y;
+                        _rayY = hit.m_Point.y;   // the field: the point property is boxed through the interop
                         if (Clock.Frame % 90 == 0)
                             _rayHit = $"`{Interop.Name(hit.collider)}` layer {hit.collider.gameObject.layer} ({LocalRig.LayerName(hit.collider.gameObject.layer)}) at {hit.point.y:0.000}";
                     }
@@ -372,6 +420,10 @@ namespace CustomAvatars
 
             float floor;
             var rayOk = !float.IsNaN(_rayY) && cam.y - _rayY > 0.4f && cam.y - _rayY < 2.6f;
+            // For the standing-height estimate: the floor under you is the one the ray sees, and the
+            // play space's base (less its learned offset when known) agrees with it within 10 cm.
+            var baseFloor = float.IsNaN(baseY) ? float.NaN : float.IsNaN(_learnedOffset) ? baseY : baseY - _learnedOffset;
+            _floorAgreed = rayOk && (float.IsNaN(baseFloor) || Math.Abs(baseFloor - _rayY) < 0.1f);
             if (bodyActive && !float.IsNaN(bodyY)) { floor = bodyY; _floorSource = "the local body's root (active)"; }
             else if (!float.IsNaN(_learnedOffset) && !float.IsNaN(baseY)) { floor = baseY - _learnedOffset; _floorSource = !TextFrame ? _floorSource : $"the play space's base minus the learned {_learnedOffset:0.000} m"; }
             else if (rayOk) { floor = _rayY; _floorSource = "the ray cast down from the head camera"; }
@@ -414,8 +466,8 @@ namespace CustomAvatars
             {
                 if (Interop.Alive(body))
                 {
-                    bodyScale = body.transform.Lossy().y;
-                    bodyActive = body.gameObject.ActiveInHierarchy() && body.IsAnimationInitialized;
+                    bodyScale = BodyTr(body).Lossy().y;
+                    bodyActive = BodyActive(body);
                 }
             }
             catch { }
@@ -428,17 +480,9 @@ namespace CustomAvatars
             }
             if (bodyActive && now - _activeScaleSince > 2f) _lastActiveScale = bodyScale;
 
-            if (headHeight > 0.5f && headHeight < 2.6f)
-            {
-                if (float.IsNaN(_heldHead)) _heldHead = headHeight;
-                if (headHeight > _heldHead + 0.02f)
-                {
-                    if (float.IsNaN(_heldCandidate)) { _heldCandidate = headHeight; _heldSince = now; }
-                    else _heldCandidate = Math.Min(_heldCandidate, headHeight);
-                    if (now - _heldSince > 2f) { _heldHead = _heldCandidate; _heldCandidate = float.NaN; }
-                }
-                else _heldCandidate = float.NaN;
-            }
+            Height.Add(now, headHeight, _floorAgreed);
+            _heldHead = Height.Value;
+            var gameScale = LocalRig.GameScale;
 
             var gameHead = Interop.Alive(rigBody) ? Bodies.GameRestHead(rigBody) : float.NaN;
             float m;
@@ -448,16 +492,23 @@ namespace CustomAvatars
                 m = gameHead * _lastActiveScale / _avatarHead * setting;
                 _scaleSource = !TextFrame ? _scaleSource : $"the game's body scale {_lastActiveScale:0.###} last seen while the body was active x game head {gameHead:0.###} m / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
             }
+            else if (!float.IsNaN(gameScale) && !float.IsNaN(gameHead))
+            {
+                // The game's own scaler for the local player (PlayerBodyScaler.Scale through the
+                // local pawn): what the other players see this body at.
+                m = gameHead * gameScale / _avatarHead * setting;
+                _scaleSource = !TextFrame ? _scaleSource : $"the game's body scale {gameScale:0.###} from its PlayerBodyScaler x game head {gameHead:0.###} m / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
+            }
             else if (!float.IsNaN(_heldHead) && !float.IsNaN(gameHead))
             {
                 var estimate = Mathf.Clamp(_heldHead / gameHead, 0.9f, 1.1f);
                 m = gameHead * estimate / _avatarHead * setting;
-                _scaleSource = !TextFrame ? _scaleSource : $"an estimate of the game's body scale, {estimate:0.###} = held head height {_heldHead:0.###} m / game head {gameHead:0.###} m ({(body != null ? "local body's rig" : "the nearest body's rig")}) clamped to 0.9..1.1, x game head / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
+                _scaleSource = !TextFrame ? _scaleSource : $"an estimate of the game's body scale, {estimate:0.###} = standing head height {_heldHead:0.###} m (80th percentile of {Height.Count} standing samples) / game head {gameHead:0.###} m ({(body != null ? "local body's rig" : "the nearest body's rig")}) clamped to 0.9..1.1, x game head / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
             }
             else if (!float.IsNaN(_heldHead))
             {
                 m = _heldHead / _avatarHead * setting;
-                _scaleSource = !TextFrame ? _scaleSource : $"no game rig known: held head height {_heldHead:0.###} m / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
+                _scaleSource = !TextFrame ? _scaleSource : $"no game rig known: standing head height {_heldHead:0.###} m / avatar head {_avatarHead:0.###} m x scale {ModSettings.F(setting)}";
             }
             else { m = setting; _scaleSource = "nothing to measure yet: the setting scale alone"; }
 
@@ -470,7 +521,7 @@ namespace CustomAvatars
             }
             var handScale = TextFrame && Gloves.Left != null && Gloves.Left.Alive ? Gloves.Left.Tr.Lossy().y : float.NaN;
             if (TextFrame) ScaleLine = $"x{_shownMultiplier:0.###} (moving toward x{m:0.###}) from {_scaleSource}; for comparison: mirror instance {(mirror != null ? $"x{mirror.Multiplier:0.###}{(mirror.Shown ? "" : " (hidden)")}" : "none")}, " +
-                        $"local body scale {Y(bodyScale)}{(float.IsNaN(bodyScale) ? "" : bodyActive ? " (active)" : " (inactive)")}, last active scale {Y(_lastActiveScale)}, hand object scale {Y(handScale)}, held head height {Y(_heldHead)} m";
+                        $"local body scale {Y(bodyScale)}{(float.IsNaN(bodyScale) ? "" : bodyActive ? " (active)" : " (inactive)")}, last active scale {Y(_lastActiveScale)}, hand object scale {Y(handScale)}, standing head height {Y(_heldHead)} m ({Height.Count} samples, {Height.LastReason}, {Height.Jumps} jumps), game scaler {Y(LocalRig.GameScale)}";
             return _shownMultiplier;
         }
 
@@ -488,7 +539,7 @@ namespace CustomAvatars
         {
             if (Model == null || !Shown || _solver == null) return;
             if (_checks++ > 10 && !Settings.Current.LogVerbose && _checks % 10 != 0) return;
-            var cam = LocalRig.Head.transform;
+            var cam = LocalRig.HeadTr;
             var sb = new StringBuilder();
             sb.Append($"head {cam.Pos().y - _floor:0.000} m above the floor; {FloorLine}; scale {ScaleLine}; ");
             sb.Append($"hips {_solver.HipsHeight:0.000} m above the floor, sitting {_solver.Sitting:0.00}{_solver.Bent}, torso yaw {_solver.BodyYaw:0} vs head {_solver.HeadYaw:0}, head bone miss {_solver.HeadMiss:0.000} m, {_solver.Steps} steps, hips moving {_solver.HipsSpeed:0.0} m/s{(_solver.HipsSpeed > 0.5f ? " (feet glide)" : "")}; ");

@@ -52,30 +52,64 @@ namespace CustomAvatars.Net
     /// </summary>
     public static class NetGate
     {
-        public static bool Allows(GateInput g, NetProtocol.Type type, Func<int, bool> completed, out string why)
+        public enum Why : byte { Open, Stopped, NetOff, Hub, NotConnected, CarrierNotReady, NoLocalServer, EchoWithPlayers, SmallParty, NoPlayers, Strangers, Incomplete }
+
+        /// <summary>
+        /// The decision without any text, for the per-frame callers: allocates nothing. 0.9.1
+        /// formatted a reason string on every call, several times a frame.
+        /// </summary>
+        public static Why Decide(GateInput g, NetProtocol.Type type, Func<int, bool> completed, out int missing)
         {
-            if (g.Stopped) { why = $"stopped for this session: {g.StopReason}"; return false; }
-            if (!g.NetOn) { why = "net = off"; return false; }
-            if (g.HubState != "None" || g.HubDirect || g.HubGameActive) { why = $"in the hub (hub connection {g.HubState}{(g.HubDirect ? ", HubDirect" : "")}{(g.HubGameActive ? ", self-hosted hub" : "")})"; return false; }
-            if (!g.GameConnected) { why = "not connected to a game server"; return false; }
-            if (!g.CarrierReady) { why = $"the carrier is not ready: {g.CarrierWhy}"; return false; }
-            var missing = g.OtherPlayers.Count(h => !completed(h));
+            missing = 0;
+            if (g.Stopped) return Why.Stopped;
+            if (!g.NetOn) return Why.NetOff;
+            if (g.HubState != "None" || g.HubDirect || g.HubGameActive) return Why.Hub;
+            if (!g.GameConnected) return Why.NotConnected;
+            if (!g.CarrierReady) return Why.CarrierNotReady;
+            for (var i = 0; i < g.OtherPlayers.Count; i++) if (!completed(g.OtherPlayers[i])) missing++;
             if (type == NetProtocol.Type.Echo)
             {
                 // The echo and its reply are broadcasts (no targeted send exists for this message
                 // type), so the self-test runs only while no other player is in the session.
-                if (!g.LocalServer) { why = "the self-test needs this PC to run the session's server"; return false; }
-                if (g.OtherPlayers.Count > 0) { why = "another player is in the session; the self-test runs only before anyone joins"; return false; }
-                why = "";
-                return true;
+                if (!g.LocalServer) return Why.NoLocalServer;
+                if (g.OtherPlayers.Count > 0) return Why.EchoWithPlayers;
+                return Why.Open;
             }
-            if (g.PartySize < 2) { why = $"party of {g.PartySize}"; return false; }
-            if (g.OtherPlayers.Count == 0) { why = "no other player in the session"; return false; }
-            if (g.Strangers > 0) { why = $"{g.Strangers} of {g.OtherPlayers.Count} other players are not in the party"; return false; }
-            if (type == NetProtocol.Type.Hello) { why = ""; return true; }
-            if (missing > 0) { why = $"{missing} of {g.OtherPlayers.Count} other players have not completed the handshake (only the handshake is sent)"; return false; }
-            why = "";
-            return true;
+            if (g.PartySize < 2) return Why.SmallParty;
+            if (g.OtherPlayers.Count == 0) return Why.NoPlayers;
+            if (g.Strangers > 0) return Why.Strangers;
+            if (type == NetProtocol.Type.Hello) return Why.Open;
+            if (missing > 0) return Why.Incomplete;
+            return Why.Open;
+        }
+
+        public static bool Allows(GateInput g, NetProtocol.Type type, Func<int, bool> completed) => Decide(g, type, completed, out _) == Why.Open;
+
+        public static bool Allows(GateInput g, NetProtocol.Type type, Func<int, bool> completed, out string why)
+        {
+            var w = Decide(g, type, completed, out var missing);
+            why = Text(g, w, missing);
+            return w == Why.Open;
+        }
+
+        public static string Text(GateInput g, Why w, int missing)
+        {
+            switch (w)
+            {
+                case Why.Open: return "";
+                case Why.Stopped: return $"stopped for this session: {g.StopReason}";
+                case Why.NetOff: return "net = off";
+                case Why.Hub: return $"in the hub (hub connection {g.HubState}{(g.HubDirect ? ", HubDirect" : "")}{(g.HubGameActive ? ", self-hosted hub" : "")})";
+                case Why.NotConnected: return "not connected to a game server";
+                case Why.CarrierNotReady: return $"the carrier is not ready: {g.CarrierWhy}";
+                case Why.NoLocalServer: return "the self-test needs this PC to run the session's server";
+                case Why.EchoWithPlayers: return "another player is in the session; the self-test runs only before anyone joins";
+                case Why.SmallParty: return $"party of {g.PartySize}";
+                case Why.NoPlayers: return "no other player in the session";
+                case Why.Strangers: return $"{g.Strangers} of {g.OtherPlayers.Count} other players are not in the party";
+                case Why.Incomplete: return $"{missing} of {g.OtherPlayers.Count} other players have not completed the handshake (only the handshake is sent)";
+                default: return w.ToString();
+            }
         }
     }
 

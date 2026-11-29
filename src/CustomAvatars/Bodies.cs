@@ -95,6 +95,8 @@ namespace CustomAvatars
         /// local body does a scene-wide search run (through <see cref="Scans"/>: after a scene was
         /// initialised, F3 or the hint going away, with back-off). 0.8.2 searched every second.
         /// </summary>
+        private static readonly HashSet<IntPtr> InScene = new HashSet<IntPtr>();
+
         public static void Scan(Camera cam)
         {
             var enabled = Settings.Current.Enabled;
@@ -134,8 +136,14 @@ namespace CustomAvatars
                 try
                 {
                     var go = body.gameObject;
-                    var scene = go.scene;
-                    if (!scene.IsValid() || string.IsNullOrEmpty(scene.name)) continue;   // a prefab or pooled asset
+                    // The scene test boxes a struct, a bool and a string through the interop: once
+                    // per body, not once per body per second (a body never leaves its scene).
+                    if (!InScene.Contains(body.Pointer))
+                    {
+                        var scene = go.scene;
+                        if (!scene.IsValid() || string.IsNullOrEmpty(scene.name)) continue;   // a prefab or pooled asset
+                        InScene.Add(body.Pointer);
+                    }
                     var id = body.GetInstanceID();
                     if (!SeenThisScan.Add(id)) continue;
                     if (!ById.TryGetValue(id, out var t))
@@ -216,7 +224,7 @@ namespace CustomAvatars
                 {
                     try
                     {
-                        t.Body.GetBonePosition(t.HeadIndex, out var head, out _);
+                        Fast.Bone(t.Body, t.HeadIndex, out var head, out _);
                         t.HeadToCamera = (head - camPos).magnitude;
                     }
                     catch { }
@@ -594,6 +602,7 @@ namespace CustomAvatars
         public static void OnScene()
         {
             _searched.Clear();
+            InScene.Clear();
             _hintUsed = -1;
             _bodyLines = 0;
         }

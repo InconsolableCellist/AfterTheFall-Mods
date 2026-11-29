@@ -1,4 +1,4 @@
-# CustomAvatars 0.9.1
+# CustomAvatars 0.9.3
 
 Wear your own avatar in **After the Fall**. You see it in the hub mirror and when you look down in first person, and its own hands stand in for the game's gloves. Its face follows VRCFaceTracking if you run it. Friends who also have the mod see your avatar, and its face, in your missions.
 
@@ -64,5 +64,6 @@ Run VRCFaceTracking and point its OSC output at `127.0.0.1`, port `9000`: `OSCAd
 - **No avatar:** the panel says so when the Avatars folder has no `.navatar` file. Check that both files of the avatar are there.
 - **A friend looks normal:** their line on the panel says `file missing: <name>` (copy their files into your Avatars folder) or `avatar off`. If they have no line at all, their mod did not answer: check that they run the mod, that you are in a mission or lobby together, and that `net = on` on both PCs.
 - **"Networking is off this run":** the game crashed inside the mod's network code last time. The mod keeps networking off for one run so the game stays playable. Delete `UserData\CustomAvatars\net-crash-guard.txt` to try again, and send the session log to the mod's author.
+- **Your fingers do not move but the hands do:** the mod decides once how the game's finger data is to be read and keeps the answer in `UserData\CustomAvatars\glove-space.txt`. Delete that file to make it decide again, and send the session log (its `FingerBoneMatrices` lines) to the mod's author.
 - **Your face does not move:** check that VRCFaceTracking sends to `127.0.0.1:9000` and that VRChat is closed. The log's `face:` lines say whether data arrives.
 - **Uninstall:** delete `Mods\CustomAvatars.dll`. Nothing else in the game is changed.

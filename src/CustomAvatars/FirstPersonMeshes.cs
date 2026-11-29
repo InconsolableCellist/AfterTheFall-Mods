@@ -175,7 +175,7 @@ namespace CustomAvatars
                 yield return true;
                 for (var ch = 0; ch < 4; ch++)
                 {
-                    var uv = new Il2CppSystem.Collections.Generic.List<Vector4>();
+                    var uv = new Il2CppSystem.Collections.Generic.List<UnityEngine.Vector4>();
                     mesh.GetUVs(ch, uv);
                     if (uv.Count == vcount) copy.SetUVs(ch, uv);
                     yield return true;

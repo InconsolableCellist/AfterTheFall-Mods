@@ -173,9 +173,9 @@ namespace CustomAvatars
                 if (mesh != null && data.BlendShapes.Count > 0)
                 {
                     var v = data.VertexCount;
-                    var dv = new Il2CppStructArray<Vector3>(v);
-                    var dn = new Il2CppStructArray<Vector3>(v);
-                    var dt = new Il2CppStructArray<Vector3>(v);
+                    var dv = new Il2CppStructArray<UnityEngine.Vector3>(v);
+                    var dn = new Il2CppStructArray<UnityEngine.Vector3>(v);
+                    var dt = new Il2CppStructArray<UnityEngine.Vector3>(v);
                     for (var s = 0; s < data.BlendShapes.Count; s++)
                     {
                         _stepName = $"mesh `{data.Name}` blend shape {s} `{data.BlendShapes[s].Name}` ({data.BlendShapes[s].Frames.Count} frames)";
@@ -333,9 +333,9 @@ namespace CustomAvatars
             if (d.Tangents != null)
             {
                 yield return "tangents";
-                var t = new Il2CppStructArray<Vector4>(v);
+                var t = new Il2CppStructArray<UnityEngine.Vector4>(v);
                 var a = d.Tangents;
-                for (var i = 0; i < v; i++) t[i] = new Vector4(a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]);
+                for (var i = 0; i < v; i++) t[i] = new UnityEngine.Vector4(a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]);
                 mesh.tangents = t;
             }
             for (var ch = 0; ch < 4; ch++)
@@ -348,22 +348,22 @@ namespace CustomAvatars
                 {
                     case 2:
                     {
-                        var u = new Il2CppStructArray<Vector2>(v);
-                        for (var i = 0; i < v; i++) u[i] = new Vector2(a[i * 2], a[i * 2 + 1]);
+                        var u = new Il2CppStructArray<UnityEngine.Vector2>(v);
+                        for (var i = 0; i < v; i++) u[i] = new UnityEngine.Vector2(a[i * 2], a[i * 2 + 1]);
                         mesh.SetUVs(ch, u);
                         break;
                     }
                     case 3:
                     {
-                        var u = new Il2CppStructArray<Vector3>(v);
-                        for (var i = 0; i < v; i++) u[i] = new Vector3(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]);
+                        var u = new Il2CppStructArray<UnityEngine.Vector3>(v);
+                        for (var i = 0; i < v; i++) u[i] = new UnityEngine.Vector3(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]);
                         mesh.SetUVs(ch, u);
                         break;
                     }
                     default:
                     {
-                        var u = new Il2CppStructArray<Vector4>(v);
-                        for (var i = 0; i < v; i++) u[i] = new Vector4(a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]);
+                        var u = new Il2CppStructArray<UnityEngine.Vector4>(v);
+                        for (var i = 0; i < v; i++) u[i] = new UnityEngine.Vector4(a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]);
                         mesh.SetUVs(ch, u);
                         break;
                     }
@@ -403,12 +403,12 @@ namespace CustomAvatars
             {
                 yield return "bind poses";
                 var n = d.BindPoseCount;
-                var b = new Il2CppStructArray<Matrix4x4>(n);
+                var b = new Il2CppStructArray<UnityEngine.Matrix4x4>(n);
                 var a = d.BindPoses;
                 for (var i = 0; i < n; i++)
                 {
                     var o = i * 16;
-                    var m = new Matrix4x4();
+                    var m = new UnityEngine.Matrix4x4();
                     m.m00 = a[o]; m.m01 = a[o + 1]; m.m02 = a[o + 2]; m.m03 = a[o + 3];
                     m.m10 = a[o + 4]; m.m11 = a[o + 5]; m.m12 = a[o + 6]; m.m13 = a[o + 7];
                     m.m20 = a[o + 8]; m.m21 = a[o + 9]; m.m22 = a[o + 10]; m.m23 = a[o + 11];
@@ -424,8 +424,8 @@ namespace CustomAvatars
                 var sm = d.SubMeshes[s];
                 mesh.SetIndices(new Il2CppStructArray<int>(sm.Indices), (MeshTopology)sm.Topology, s, false, 0);
             }
-            mesh.bounds = new Bounds(new Vector3(d.BoundsCenter[0], d.BoundsCenter[1], d.BoundsCenter[2]),
-                                     new Vector3(d.BoundsExtents[0] * 2f, d.BoundsExtents[1] * 2f, d.BoundsExtents[2] * 2f));
+            mesh.bounds = new Bounds(new UnityEngine.Vector3(d.BoundsCenter[0], d.BoundsCenter[1], d.BoundsCenter[2]),
+                                     new UnityEngine.Vector3(d.BoundsExtents[0] * 2f, d.BoundsExtents[1] * 2f, d.BoundsExtents[2] * 2f));
             progress.Mesh = mesh;
         }
 
@@ -433,18 +433,18 @@ namespace CustomAvatars
         /// Adds every frame of one blend shape. The three arrays are the mesh's size, zero
         /// everywhere except the vertices of the frame being added, and zero again afterwards.
         /// </summary>
-        private static void AddShape(Mesh mesh, BlendShape shape, Il2CppStructArray<Vector3> dv, Il2CppStructArray<Vector3> dn, Il2CppStructArray<Vector3> dt)
+        private static void AddShape(Mesh mesh, BlendShape shape, Il2CppStructArray<UnityEngine.Vector3> dv, Il2CppStructArray<UnityEngine.Vector3> dn, Il2CppStructArray<UnityEngine.Vector3> dt)
         {
-            var zero = Vector3.zero;
+            var zero = UnityEngine.Vector3.zero;
             foreach (var f in shape.Frames)
             {
                 var idx = f.Vertices;
                 for (var j = 0; j < idx.Length; j++)
                 {
                     var i = idx[j];
-                    dv[i] = new Vector3(f.DeltaPositions[j * 3], f.DeltaPositions[j * 3 + 1], f.DeltaPositions[j * 3 + 2]);
-                    if (f.DeltaNormals != null) dn[i] = new Vector3(f.DeltaNormals[j * 3], f.DeltaNormals[j * 3 + 1], f.DeltaNormals[j * 3 + 2]);
-                    if (f.DeltaTangents != null) dt[i] = new Vector3(f.DeltaTangents[j * 3], f.DeltaTangents[j * 3 + 1], f.DeltaTangents[j * 3 + 2]);
+                    dv[i] = new UnityEngine.Vector3(f.DeltaPositions[j * 3], f.DeltaPositions[j * 3 + 1], f.DeltaPositions[j * 3 + 2]);
+                    if (f.DeltaNormals != null) dn[i] = new UnityEngine.Vector3(f.DeltaNormals[j * 3], f.DeltaNormals[j * 3 + 1], f.DeltaNormals[j * 3 + 2]);
+                    if (f.DeltaTangents != null) dt[i] = new UnityEngine.Vector3(f.DeltaTangents[j * 3], f.DeltaTangents[j * 3 + 1], f.DeltaTangents[j * 3 + 2]);
                 }
                 try
                 {
@@ -463,10 +463,10 @@ namespace CustomAvatars
             }
         }
 
-        private static Il2CppStructArray<Vector3> V3(float[] a, int n)
+        private static Il2CppStructArray<UnityEngine.Vector3> V3(float[] a, int n)
         {
-            var r = new Il2CppStructArray<Vector3>(n);
-            for (var i = 0; i < n; i++) r[i] = new Vector3(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]);
+            var r = new Il2CppStructArray<UnityEngine.Vector3>(n);
+            for (var i = 0; i < n; i++) r[i] = new UnityEngine.Vector3(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]);
             return r;
         }
 
