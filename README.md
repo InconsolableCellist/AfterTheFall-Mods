@@ -12,7 +12,7 @@ Mods for **After the Fall**, the co-op VR zombie shooter by Vertigo Games, on St
 
 Find your game folder under Steam, usually `C:\Program Files (x86)\Steam\steamapps\common\After The Fall`. In Steam: **right-click the game → Manage → Browse local files**.
 
-1. **Install MelonLoader 0.7.3.** Download the x64 build from the [MelonLoader releases page](https://github.com/LavaGang/MelonLoader/releases) and copy `version.dll` and the `MelonLoader` folder into the game folder, next to `AfterTheFall.exe`.
+1. **Install MelonLoader 0.7.3.** Download `MelonLoader.Installer.exe` from the [MelonLoader releases page](https://github.com/LavaGang/MelonLoader/releases) and run it. Pick After the Fall in its list of games, or add the game by hand by selecting `AfterTheFall.exe` in the game folder. Choose version 0.7.3 and click Install.
 2. **Start the game once, then quit.** The first start takes several minutes while MelonLoader unpacks the game's code so mods can talk to it. It may look frozen. Wait for the menu.
 3. **Download the mod DLLs** from the [`release`](release) folder of this repo and copy the ones you want into `Mods` inside the game folder. Create the folder if it is not there. Any combination works.
 4. **Start the game.** A console window opens beside the game, and each mod prints a line with its name and version.
