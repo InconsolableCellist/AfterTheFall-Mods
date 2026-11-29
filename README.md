@@ -77,6 +77,10 @@ The build copies the DLL into `release/` and into the game's `Mods` folder. If t
 - [docs/FORMAT.md](docs/FORMAT.md): the `.navatar` file format.
 - [docs/INVESTIGATION.md](docs/INVESTIGATION.md): the recon and probe findings about the game, and the conduct rules in full.
 
+## AI disclosure
+
+The code in this project was written largely with the help of AI-assisted coding tools.
+
 ## Support
 
 If these mods are useful to you, you can support my work on Patreon: **[patreon.com/c/foxipso](https://www.patreon.com/c/foxipso)**.
