@@ -14,7 +14,7 @@ Find your game folder under Steam, usually `C:\Program Files (x86)\Steam\steamap
 
 1. **Install MelonLoader 0.7.3.** Download `MelonLoader.Installer.exe` from the [MelonLoader releases page](https://github.com/LavaGang/MelonLoader/releases) and run it. Pick After the Fall in its list of games, or add the game by hand by selecting `AfterTheFall.exe` in the game folder. Choose version 0.7.3 and click Install.
 2. **Start the game once, then quit.** The first start takes several minutes while MelonLoader unpacks the game's code so mods can talk to it. It may look frozen. Wait for the menu.
-3. **Download the mod DLLs** from the [`release`](release) folder of this repo and copy the ones you want into `Mods` inside the game folder. Create the folder if it is not there. Any combination works.
+3. **Download the mod DLLs** from the [latest release](https://github.com/InconsolableCellist/AfterTheFall-Mods/releases/latest) and copy the ones you want into `Mods` inside the game folder. Create the folder if it is not there. Any combination works.
 4. **Start the game.** A console window opens beside the game, and each mod prints a line with its name and version.
 
 CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
@@ -39,7 +39,7 @@ Each mod's page has its settings, keys and troubleshooting. CustomAvatars has be
 
 An avatar is two files, `<name>.navatar` and `<name>.manifest.json`, made from the Unity project of your VRChat avatar.
 
-1. Import [`Avatar Exporter (DoE + AtF).unitypackage`](release) into that Unity project.
+1. Download the avatar exporter `.unitypackage` from the [latest release](https://github.com/InconsolableCellist/AfterTheFall-Mods/releases/latest) and import it into that Unity project.
 2. Select the avatar and click **Tools > Foxipso > DoE Avatar Export > Export Selected Avatar + Neutral File (After the Fall)**. Unity writes both files into `<avatar project>\DoEExport\`.
 3. Copy both files into `UserData\CustomAvatars\Avatars\` in the game folder. The mod creates that folder on its first run.
 4. Start the game. **F2** switches to the next avatar in the folder and **F3** turns your avatar on or off. The game window must be in front for the keys to work.
