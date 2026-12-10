@@ -24,7 +24,7 @@ namespace VisualCues.Cues
     /// it is offered to <see cref="NoiseCue"/> as an enemy's noise. With <c>log_sounds</c> on,
     /// each one is written to the session log with its distance, bearing and decision, and the
     /// paths heard are counted and listed at every scene change and at quit. That list and the
-    /// F9 dump (<see cref="Dev.FmodDump"/>) are the tuning input for the rules.
+    /// Ctrl+Shift+4 dump (<see cref="Dev.FmodDump"/>) are the tuning input for the rules.
     ///
     /// Both postfixes return at once off the main thread, when the mod is off, and for a sound
     /// out of reach, before any interop call.

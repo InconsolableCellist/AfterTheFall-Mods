@@ -14,7 +14,7 @@ namespace VisualCues
     /// and the console says so. Deleting the file turns it back on at the next start.
     ///
     /// Features: <c>input</c> (the OpenVR calls for the stick click and the haptics),
-    /// <c>hooks</c> (installing the Harmony patches), <c>fmod</c> (the F9 event list).
+    /// <c>hooks</c> (installing the Harmony patches), <c>fmod</c> (the Ctrl+Shift+4 event list).
     /// </summary>
     public static class Guard
     {

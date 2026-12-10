@@ -62,7 +62,7 @@ namespace VisualCues
                     Guard.Leave(Guard.Hooks, "hooks: installing the Harmony patches");
                 }
                 Hooks.Report();
-                CueLog.Headline("Keys (game window in front): F6 test cue, F7 send a call, F8 fake an incoming call, F9 list the game's sound events. Settings: UserData\\VisualCues\\settings.txt.");
+                CueLog.Headline("Keys (game window in front): Ctrl+Shift+1 test cue, Ctrl+Shift+2 send a call, Ctrl+Shift+3 fake an incoming call, Ctrl+Shift+4 list the game's sound events. Settings: UserData\\VisualCues\\settings.txt.");
                 CueLog.Line($"settings: {Settings.Describe()}");
                 _started = true;
             }
@@ -101,14 +101,19 @@ namespace VisualCues
         private static void Keys()
         {
             if (!Hotkeys.BeginFrame()) return;
-            if (Hotkeys.Pressed(Hotkeys.F6))
+            var mods = Hotkeys.Modifiers();
+            // Read every key every frame so a key held while the modifiers go down is not a press.
+            var k1 = Hotkeys.Pressed(Hotkeys.Key1); var k2 = Hotkeys.Pressed(Hotkeys.Key2);
+            var k3 = Hotkeys.Pressed(Hotkeys.Key3); var k4 = Hotkeys.Pressed(Hotkeys.Key4);
+            if (!mods) return;
+            if (k1)
             {
-                CueLog.Headline("F6: test cue.");
+                CueLog.Headline("Ctrl+Shift+1: test cue.");
                 if (!NoiseCue.Test()) SwarmCue.FakeSwarmMarker();
             }
-            if (Hotkeys.Pressed(Hotkeys.F7)) { CueLog.Headline("F7: sending a call."); SummonCue.Fire("key"); }
-            if (Hotkeys.Pressed(Hotkeys.F8)) SummonCue.FakeIncoming();
-            if (Hotkeys.Pressed(Hotkeys.F9)) Dev.FmodDump.Run();
+            if (k2) { CueLog.Headline("Ctrl+Shift+2: sending a call."); SummonCue.Fire("key"); }
+            if (k3) SummonCue.FakeIncoming();
+            if (k4) Dev.FmodDump.Run();
         }
 
         private static readonly System.Collections.Generic.Dictionary<string, int> Failures = new System.Collections.Generic.Dictionary<string, int>();

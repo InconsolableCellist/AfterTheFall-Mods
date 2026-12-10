@@ -206,7 +206,7 @@ namespace VisualCues.Cues
             }
         }
 
-        /// <summary>F6 with no enemy around: a fake swarm 15 m to your right, to check the HUD.</summary>
+        /// <summary>Ctrl+Shift+1 with no enemy around: a fake swarm 15 m to your right, to check the HUD.</summary>
         public static void FakeSwarmMarker()
         {
             if (!GameRefs.HeadValid) return;

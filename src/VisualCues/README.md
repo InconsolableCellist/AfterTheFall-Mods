@@ -72,7 +72,7 @@ To remove it, delete `Mods\VisualCues.dll`.
 
 ## Keys
 
-With the game window in front: **F6** test cue (marks the nearest enemy, or puts a TEST marker 15 m to your right), **F7** send a call, **F8** fake an incoming call 8 m behind you, **F9** write every sound event the game has to `UserData\VisualCues\fmod-events.txt`.
+With the game window in front: **Ctrl+Shift+1** test cue (marks the nearest enemy, or puts a TEST marker 15 m to your right), **Ctrl+Shift+2** send a call, **Ctrl+Shift+3** fake an incoming call 8 m behind you, **Ctrl+Shift+4** write every sound event the game has to `UserData\VisualCues\fmod-events.txt`. The function keys are left alone: CustomAvatars, Stats and Backpack use them and read the bare key, so even Ctrl+Shift+F6 would also fire Backpack's F6.
 
 ## Logs
 
@@ -92,15 +92,15 @@ The mod has not been in a headset yet. Each step names the log line that proves 
 **Solo (no other players)**
 
 1. Start the game. The console must show `Patches: 4 installed`. If any is REFUSED or FAILED, the line says which cue is affected.
-2. In the hub, press **F8**. A cyan *CALL Test call* arc must show behind you. Turn to it: it becomes a circle. Walk to it: it goes away within 6 m (`dismissed` in the log). This proves the HUD and the font (`HUD font captured`, `HUD markers use shader`).
+2. In the hub, press **Ctrl+Shift+3**. A cyan *CALL Test call* arc must show behind you. Turn to it: it becomes a circle. Walk to it: it goes away within 6 m (`dismissed` in the log). This proves the HUD and the font (`HUD font captured`, `HUD markers use shader`).
 3. Double-click the **right** stick. *Nobody to call* must flash, and the log must say `Call from right NOT sent: ...` with the reason. Click the **left** stick twice: nothing (sprint toggles, as the game does). Hold both sticks: nothing from VisualCues.
-4. Start a mission. Within a few seconds the log must show `First positioned sound seen` and `enemy N: type ...` lines. Press **F6** near an enemy: an orange marker on it.
+4. Start a mission. Within a few seconds the log must show `First positioned sound seen` and `enemy N: type ...` lines. Press **Ctrl+Shift+1** near an enemy: an orange marker on it.
 5. Let enemies come at you from behind and the sides without looking. Expect orange arcs on their side, red and pulsing when close, *closing* when they rush, *ALERT* when one notices you. `cue noise:` lines give the direction and distance of each. Note any you heard but did not see marked.
 6. At a horde (a crowd running in from one side), expect a **SWARM** marker (`Cue swarm:`). If none came, the `enemy` lines say whether they had `starts aggro True`; try `swarm_aggro_only = off`.
 7. When a Smasher or other special appears, expect a pink marker with its name (`Cue big enemy:`). If the name is missing, the `enemy` line with `(special)` shows its skin name.
 8. When the fight starts, *COMBAT* flashes (`Cue combat:`).
 9. Open a drawer and a door yourself: no marker (`opened by you` in the log). Watch an AI companion open one, if they do.
-10. Press **F9** once in a mission and keep `fmod-events.txt`; with the end-of-level sound list in the log it shows which words to put in `sound_rule_words`.
+10. Press **Ctrl+Shift+4** once in a mission and keep `fmod-events.txt`; with the end-of-level sound list in the log it shows which words to put in `sound_rule_words`.
 
 **Co-op (two players, both with CustomAvatars 0.9.1+ and VisualCues 0.1.0)**
 

@@ -109,7 +109,7 @@ namespace VisualCues
         private static readonly Entry _downed = B("teammate_downed", true, "on or off. A marker on a teammate who goes down, until they are back up.");
         private static readonly Entry _rules = B("sound_rules", true, "on or off. Markers for positioned game sounds whose FMOD event path contains a word from sound_rule_words.");
         private static readonly Entry _ruleWords = T("sound_rule_words", "alarm=ALARM, siren=ALARM, horde=HORDE, scream=SCREAM, explosion=BLAST",
-            "word=LABEL pairs, comma separated, matched case-blind against the sound's FMOD event path. log_sounds and the F9 key show the real paths.");
+            "word=LABEL pairs, comma separated, matched case-blind against the sound's FMOD event path. log_sounds and Ctrl+Shift+4 show the real paths.");
         private static readonly Entry _ruleRange = N("sound_rule_range_meters", 40f, 2f, 500f, "metres. Rule sounds farther away get no marker.");
 
         // ---- HUD ---------------------------------------------------------------------------
@@ -122,7 +122,7 @@ namespace VisualCues
         // ---- logging and keys --------------------------------------------------------------
         private static readonly Entry _logSounds = B("log_sounds", true, "on or off. Write positioned game sounds (FMOD path, distance, enemy or not) to the session log, for tuning. Turn off once tuned.");
         private static readonly Entry _verbose = B("verbose", false, "on or off. Echo every session-log line to the MelonLoader console too.");
-        private static readonly Entry _keys = B("keys", true, "on or off. Desktop keys while the game window is in front: F6 test cue, F7 send a call, F8 fake an incoming call, F9 list the game's sound events.");
+        private static readonly Entry _keys = B("keys", true, "on or off. Desktop keys while the game window is in front: Ctrl+Shift+1 test cue, Ctrl+Shift+2 send a call, Ctrl+Shift+3 fake an incoming call, Ctrl+Shift+4 list the game's sound events.");
 
         public static bool Enabled => _enabled.B;
         public static bool Call => _call.B;

@@ -7,7 +7,7 @@ using System.Text;
 namespace VisualCues.Dev
 {
     /// <summary>
-    /// F9: every FMOD event path in the banks the game has loaded, written to
+    /// Ctrl+Shift+4: every FMOD event path in the banks the game has loaded, written to
     /// <c>UserData\VisualCues\fmod-events.txt</c>. That list is what <c>sound_rule_words</c> is
     /// tuned from. The bank file <c>Master Bank.strings.bank</c> stores the paths compressed, so
     /// they are asked from FMOD itself: the Studio system handle from

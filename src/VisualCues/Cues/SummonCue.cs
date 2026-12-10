@@ -9,7 +9,7 @@ namespace VisualCues.Cues
 {
     /// <summary>
     /// The call, ported from the DoE mod's summon. Sending: a double click of a thumbstick (or
-    /// F7) sends one packet with your head position and your in-game name, buzzes the hand that
+    /// Ctrl+Shift+2) sends one packet with your head position and your in-game name, buzzes the hand that
     /// clicked, and flashes "Call sent" (or why nobody could be called). Receiving: a marker to
     /// the caller with their name and distance for <c>call_duration_seconds</c>, refreshed by
     /// every new call, that goes away when you are within <c>call_dismiss_meters</c> of them and
@@ -89,7 +89,7 @@ namespace VisualCues.Cues
             if (!fake) entry.Head = NearestTeammateHead(pos);
         }
 
-        /// <summary>F8: a call from nobody, 8 m behind you, to check the marker and the dismissal alone.</summary>
+        /// <summary>Ctrl+Shift+3: a call from nobody, 8 m behind you, to check the marker and the dismissal alone.</summary>
         public static void FakeIncoming()
         {
             if (!GameRefs.HeadValid) { CueLog.Headline("Fake call: no head position yet."); return; }

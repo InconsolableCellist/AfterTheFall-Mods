@@ -282,7 +282,7 @@ namespace VisualCues.Cues
             }
         }
 
-        /// <summary>F6: mark the nearest enemy whether or not it is seen, to check the HUD without a fight.</summary>
+        /// <summary>Ctrl+Shift+1: mark the nearest enemy whether or not it is seen, to check the HUD without a fight.</summary>
         public static bool Test()
         {
             if (!GameRefs.HeadValid) return false;
