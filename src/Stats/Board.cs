@@ -180,7 +180,7 @@ namespace Stats
             if (!Tracker.Read(Game.Tracking))
             {
                 // No tracking module: fall back to what is known for everyone.
-                me.V[(int)Col.Kills] = KillHook.Installed ? me.HookKills : me.ScoreKills;
+                me.V[(int)Col.Kills] = KillHook.Installed ? me.HookKills : Row.Unknown;
                 return;
             }
             me.TrackingKills = Tracker.Kills;
@@ -206,7 +206,7 @@ namespace Stats
                 r.V[(int)Col.Downs] = r.Downs;
                 if (results != null && results.Count > 0 && TryFinal(results, r)) continue;
                 r.Final = false;
-                r.V[(int)Col.Kills] = KillHook.Installed ? r.HookKills : r.ScoreKills;
+                r.V[(int)Col.Kills] = KillHook.Installed ? r.HookKills : Row.Unknown;
                 r.V[(int)Col.Damage] = r.V[(int)Col.Headshots] = r.V[(int)Col.Accuracy] = r.V[(int)Col.Revives] = r.V[(int)Col.Harvest] = r.V[(int)Col.Frozen] = Row.Unknown;
             }
         }

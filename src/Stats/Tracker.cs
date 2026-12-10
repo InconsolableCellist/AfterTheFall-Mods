@@ -95,11 +95,10 @@ namespace Stats
                 var k = kv.Key;
                 if (k.Type != type || k.IsRevive != revive || k.Consecutive) continue;
                 any = true;
-                if (k.GunMeshId.HasValue) gun += kv.Value;
-                else if (k.ZombieType.HasValue) zombie += kv.Value;
-                else if (k.ItemTypeTableId.HasValue || k.ItemCellId.HasValue) item += kv.Value;
-                else if (k.UsageType.HasValue) usage += kv.Value;
-                else if (k.ReloadType.HasValue) reload += kv.Value;
+                if (Set(() => k.GunMeshId)) gun += kv.Value;
+                else if (Set(() => k.ZombieType)) zombie += kv.Value;
+                else if (Set(() => k.ItemTypeTableId) || Set(() => k.ItemCellId)) item += kv.Value;
+                else { try { if (Has(k.UsageType)) usage += kv.Value; else if (Has(k.ReloadType)) reload += kv.Value; } catch { } }
             }
             if (!any) return 0;
             var v = gun > 0 ? gun : Math.Max(Math.Max(zombie, item), Math.Max(usage, reload));
@@ -129,21 +128,47 @@ namespace Stats
             catch (Exception e) { Log.Fail("listing the tracking dictionary", e); }
         }
 
+        /// <summary>
+        /// The filters, each read on its own. In the first VR test (2026-12-10) reading
+        /// <c>StatKey.GunMeshId</c> threw a NullReferenceException inside Il2CppInterop's Nullable
+        /// wrapper for keys without that filter, so a failed read now counts as "not set".
+        /// </summary>
         private static string Describe(StatKey k)
         {
-            var sb = new StringBuilder(k.Type.ToString());
-            if (k.GunMeshId.HasValue) sb.Append(" gun ").Append(k.GunMeshId.Value);
-            if (k.ZombieType.HasValue) sb.Append(" zombie ").Append(k.ZombieType.Value);
-            if (k.ItemTypeTableId.HasValue) sb.Append(" itemTable ").Append(k.ItemTypeTableId.Value);
-            if (k.ItemCellId.HasValue) sb.Append(" itemCell ").Append(k.ItemCellId.Value);
-            if (k.UsageType.HasValue) sb.Append(" usage ").Append(k.UsageType.Value);
-            if (k.ReloadType.HasValue) sb.Append(" reload ").Append(k.ReloadType.Value);
-            if (k.Consecutive) sb.Append(" consecutive");
-            if (k.IsRevive) sb.Append(" revive");
-            if (k.IsSelfHeal) sb.Append(" selfheal");
-            if (k.IsGunModded) sb.Append(" modded");
-            if (k.IsSessionBonusHarvest) sb.Append(" bonus");
+            var sb = new StringBuilder();
+            try { sb.Append(k.Type.ToString()); } catch { sb.Append('?'); }
+            Opt(sb, " gun ", () => k.GunMeshId);
+            Opt(sb, " zombie ", () => k.ZombieType);
+            Opt(sb, " itemTable ", () => k.ItemTypeTableId);
+            Opt(sb, " itemCell ", () => k.ItemCellId);
+            Flag(sb, " consecutive", () => k.Consecutive);
+            Flag(sb, " revive", () => k.IsRevive);
+            Flag(sb, " selfheal", () => k.IsSelfHeal);
+            Flag(sb, " modded", () => k.IsGunModded);
+            Flag(sb, " bonus", () => k.IsSessionBonusHarvest);
+            try { if (Has(k.UsageType)) sb.Append(" usage ").Append(k.UsageType.Value); } catch { }
+            try { if (Has(k.ReloadType)) sb.Append(" reload ").Append(k.ReloadType.Value); } catch { }
             return sb.ToString();
+        }
+
+        private static bool Set<T>(Func<Il2CppSystem.Nullable<T>> get) where T : new()
+        {
+            try { var v = get(); return v != null && v.HasValue; } catch { return false; }
+        }
+
+        private static void Opt<T>(StringBuilder sb, string label, Func<Il2CppSystem.Nullable<T>> get) where T : new()
+        {
+            try { var v = get(); if (v != null && v.HasValue) sb.Append(label).Append(v.Value); } catch { }
+        }
+
+        private static void Flag(StringBuilder sb, string label, Func<bool> get)
+        {
+            try { if (get()) sb.Append(label); } catch { }
+        }
+
+        private static bool Has<T>(Il2CppSystem.Nullable<T> v) where T : new()
+        {
+            try { return v != null && v.HasValue; } catch { return false; }
         }
     }
 }

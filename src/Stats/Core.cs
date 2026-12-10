@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using MelonLoader;
 using Stats;
 
-[assembly: MelonInfo(typeof(Core), "Stats", "0.1.0", "Foxipso")]
+[assembly: MelonInfo(typeof(Core), "Stats", "0.1.1", "Foxipso")]
 [assembly: MelonGame("Vertigo Games", "AfterTheFall")]
 
 namespace Stats
@@ -26,7 +26,7 @@ namespace Stats
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.1.1";
         public static MelonLogger.Instance Logger;
 
         public override void OnInitializeMelon()

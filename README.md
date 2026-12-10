@@ -33,10 +33,10 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 |---|---|---|
 | [CustomAvatars](src/CustomAvatars/README.md) | 0.9.3 | Only to see your avatar. Players without it see your normal body |
 | [LaserBeam](src/LaserBeam/README.md) | 0.2.0 | No |
-| [Stats](src/Stats/README.md) | 0.1.0 | No |
+| [Stats](src/Stats/README.md) | 0.1.1 | No |
 | [StayPutVR](src/StayPutVR/README.md) | 0.1.0 | Only for biting, which also needs CustomAvatars |
 
-Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. Stats 0.1.0 has not been played yet.
+Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. Stats has had one co-op mission.
 
 ## Your avatar
 

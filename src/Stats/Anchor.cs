@@ -29,7 +29,7 @@ namespace Stats
         public static Transform Controller, Head, GameHand, AvatarHand, AvatarForearm;
         public static int Layer = 14; // PlayerPawn: the hands' layer, drawn by the head camera and not by mirrors
         public static bool Ready { get; private set; }
-        public static Vector3 Position, Normal, Right, Up;
+        public static Vector3 Position, Normal, Right, Up, ArmNormal;
         public static Quaternion Rotation = Quaternion.identity;
         public static string State { get; private set; } = "not found yet";
         public static string Source { get; private set; } = "-";
@@ -99,11 +99,34 @@ namespace Stats
             var up = Vector3.Cross(forward, right);
             var rot = Quaternion.LookRotation(forward, up) * Quaternion.Euler(s.Tilt, s.Turn, s.Roll);
 
+            // The arm's own frame decides "glance" (is the wrist turned toward you?).
+            ArmNormal = rot * Vector3.back;
+            var armRight = rot * Vector3.right;
+            var armUp = rot * Vector3.up;
+            var basePos = wrist + elbow * s.Along + n * s.Lift + armRight * s.OffX + armUp * s.OffY + ArmNormal * s.OffZ;
+
+            // A raised watch face: turned part of the way toward the eye and moved toward it, so
+            // the forearm, the glove and an avatar's arm stay behind the text (0.1.0 lay flat on
+            // the arm and the arm covered it).
+            var toEye = Head.position - basePos;
+            var eyeDist = toEye.magnitude;
+            if (eyeDist > 1e-3f && (s.FaceEye > 0f || s.TowardEye > 0f))
+            {
+                toEye /= eyeDist;
+                if (s.FaceEye > 0f)
+                {
+                    var eyeUp = armUp - Vector3.Dot(armUp, toEye) * toEye;
+                    if (eyeUp.sqrMagnitude > 1e-6f)
+                        rot = Quaternion.Slerp(rot, Quaternion.LookRotation(-toEye, eyeUp), s.FaceEye);
+                }
+                basePos += toEye * Mathf.Min(s.TowardEye, eyeDist * 0.5f);
+            }
+
             Rotation = rot;
             Normal = rot * Vector3.back;
             Right = rot * Vector3.right;
             Up = rot * Vector3.up;
-            Position = wrist + elbow * s.Along + n * s.Lift + Right * s.OffX + Up * s.OffY + Normal * s.OffZ;
+            Position = basePos;
             Ready = true;
             SetState("ready");
         }
@@ -115,7 +138,7 @@ namespace Stats
             var to = Head.position - Position;
             var d = to.magnitude;
             if (d < 1e-4f) return false;
-            return Vector3.Dot(Normal, to / d) >= Mathf.Cos(degrees * Mathf.Deg2Rad);
+            return Vector3.Dot(ArmNormal, to / d) >= Mathf.Cos(degrees * Mathf.Deg2Rad);
         }
 
         private static void Find()

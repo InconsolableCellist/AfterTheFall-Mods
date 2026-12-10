@@ -175,13 +175,17 @@ namespace Stats
         /// <summary>Metres from the wrist toward the elbow.</summary>
         public float Along = 0.07f;
         /// <summary>Metres off the arm's surface, along the panel's normal.</summary>
-        public float Lift = 0.035f;
+        public float Lift = 0.05f;
+        /// <summary>0..1: how far the panel turns from lying on the arm toward facing the eye.</summary>
+        public float FaceEye = 0.6f;
+        /// <summary>Metres the panel is moved toward the eye, in front of the arm.</summary>
+        public float TowardEye = 0.04f;
         /// <summary>Extra offset in the panel's own frame (x right, y up, z out of the face), metres.</summary>
         public float OffX, OffY, OffZ;
         /// <summary>Degrees: tilt about the panel's horizontal axis, roll about its normal, turn about its vertical axis.</summary>
         public float Tilt, Roll, Turn;
         /// <summary>Degrees the controller's -z is pitched to give the forearm, when no avatar forearm is known.</summary>
-        public float ForearmPitch = 20f;
+        public float ForearmPitch = -25f;
         public float Scale = 1f;
         public float Refresh = 0.5f;
         public Col[] Columns = { Col.Kills, Col.Damage, Col.Headshots, Col.Accuracy, Col.Revives, Col.Downs };
@@ -207,12 +211,15 @@ namespace Stats
             ("glance_angle", "50", "degrees. With show = glance, how far the panel's face may point away from your eyes and still show."),
             ("face", "back", "back or inside: the panel on the back of the wrist (watch side) or on the inside (palm side)."),
             ("along", "7", "centimetres from the wrist toward the elbow."),
-            ("lift", "3.5", "centimetres off the arm, so the sleeve or the avatar's arm does not cover the text."),
+            ("lift", "5", "centimetres off the arm, so the sleeve or the avatar's arm does not cover the text."),
+            ("face_eye", "0.6", "0 to 1. How far the panel turns from lying on the arm (0) toward facing your eye (1), like a raised watch face."),
+            ("toward_eye", "4", "centimetres the panel is moved toward your eye, in front of the arm and glove."),
             ("offset", "0, 0, 0", "centimetres, x y z in the panel's own frame (x along the text, y up the text, z out of the face): fine placement."),
             ("tilt", "0", "degrees, tips the panel's top toward (+) or away from (-) you."),
             ("roll", "0", "degrees, turns the panel about its face."),
             ("turn", "0", "degrees, turns the panel about its vertical axis."),
-            ("forearm_pitch", "20", "degrees. Without CustomAvatars the forearm is guessed from the controller; this tips that guess. The log gives the avatar's measured value when CustomAvatars runs."),
+            ("forearm_pitch", "-25", "degrees. Without CustomAvatars the forearm is guessed from the controller; this tips that guess (negative: the elbow sits above the controller's axis, as measured on an avatar). The log gives the avatar's measured value when CustomAvatars runs."),
+            ("settings_version", "2", "written by the mod: 2 moved the 0.1.0 placement defaults (lift 3.5, forearm_pitch 20) to the new ones. Leave it."),
             ("scale", "1", "0.3 to 3. Size of the panel. 1 is about 5 mm tall letters."),
             ("refresh", "0.5", "seconds between updates of the numbers, 0.25 to 5."),
             ("stats", "kills, damage, headshots, accuracy, revives, downs", "the columns, in order. Any of: kills, damage, headshots, accuracy, revives, harvest, downs, frozen."),
@@ -263,6 +270,7 @@ namespace Stats
             var s = new Settings();
             var seen = new HashSet<string>();
             var problems = new List<string>();
+            Migrate();
             foreach (var raw in File.ReadAllLines(FilePath))
             {
                 var line = raw.Trim();
@@ -281,7 +289,10 @@ namespace Stats
                     case "glance_angle": s.GlanceAngle = Num(val, 50f, 10f, 90f, key, problems); break;
                     case "face": s.Face = Choice(val, Face.Back, key, problems); break;
                     case "along": s.Along = Num(val, 7f, -10f, 30f, key, problems) / 100f; break;
-                    case "lift": s.Lift = Num(val, 3.5f, -5f, 20f, key, problems) / 100f; break;
+                    case "lift": s.Lift = Num(val, 5f, -5f, 20f, key, problems) / 100f; break;
+                    case "face_eye": s.FaceEye = Num(val, 0.6f, 0f, 1f, key, problems); break;
+                    case "toward_eye": s.TowardEye = Num(val, 4f, 0f, 20f, key, problems) / 100f; break;
+                    case "settings_version": break;
                     case "offset":
                         var p = val.Split(',');
                         if (p.Length != 3) { problems.Add($"`offset`: `{val}` is not three numbers"); break; }
@@ -292,7 +303,7 @@ namespace Stats
                     case "tilt": s.Tilt = Num(val, 0f, -180f, 180f, key, problems); break;
                     case "roll": s.Roll = Num(val, 0f, -180f, 180f, key, problems); break;
                     case "turn": s.Turn = Num(val, 0f, -180f, 180f, key, problems); break;
-                    case "forearm_pitch": s.ForearmPitch = Num(val, 20f, -90f, 90f, key, problems); break;
+                    case "forearm_pitch": s.ForearmPitch = Num(val, -25f, -90f, 90f, key, problems); break;
                     case "scale": s.Scale = Num(val, 1f, 0.3f, 3f, key, problems); break;
                     case "refresh": s.Refresh = Num(val, 0.5f, 0.25f, 5f, key, problems); break;
                     case "stats": s.Columns = ParseColumns(val, problems); break;
@@ -319,11 +330,33 @@ namespace Stats
             var cols = new StringBuilder();
             foreach (var c in s.Columns) cols.Append(cols.Length > 0 ? " " : "").Append(c.ToString().ToLowerInvariant());
             summary = string.Format(CultureInfo.InvariantCulture,
-                "enabled {0}, show_in_hub {1}, arm {2}, show {3} ({4:0} deg), face {5}, along {6:0.#} cm, lift {7:0.#} cm, offset {8:0.#},{9:0.#},{10:0.#} cm, tilt {11:0} roll {12:0} turn {13:0}, forearm_pitch {14:0}, scale {15:0.##}, refresh {16:0.##} s, stats [{17}], others_kills {18}, renderer {19}, font `{20}`, background {21}, dump_key {22}",
+                "enabled {0}, show_in_hub {1}, arm {2}, show {3} ({4:0} deg), face {5}, along {6:0.#} cm, lift {7:0.#} cm, face_eye {23:0.##}, toward_eye {24:0.#} cm, offset {8:0.#},{9:0.#},{10:0.#} cm, tilt {11:0} roll {12:0} turn {13:0}, forearm_pitch {14:0}, scale {15:0.##}, refresh {16:0.##} s, stats [{17}], others_kills {18}, renderer {19}, font `{20}`, background {21}, dump_key {22}",
                 s.Enabled ? "on" : "off", s.ShowInHub ? "on" : "off", s.Arm, s.Show, s.GlanceAngle, s.Face, s.Along * 100f, s.Lift * 100f, s.OffX * 100f, s.OffY * 100f, s.OffZ * 100f,
-                s.Tilt, s.Roll, s.Turn, s.ForearmPitch, s.Scale, s.Refresh, cols, s.OthersKills ? "on" : "off", s.Renderer, s.Font, s.Background ? "on" : "off", s.DumpKeyName);
+                s.Tilt, s.Roll, s.Turn, s.ForearmPitch, s.Scale, s.Refresh, cols, s.OthersKills ? "on" : "off", s.Renderer, s.Font, s.Background ? "on" : "off", s.DumpKeyName, s.FaceEye, s.TowardEye * 100f);
             if (problems.Count > 0) summary += "; problems: " + string.Join("; ", problems);
             return s;
+        }
+
+        /// <summary>
+        /// A file written by 0.1.0 (no settings_version) still holding its placement defaults gets
+        /// the new ones: the first VR test found the arm covering the panel, and the measured
+        /// avatar forearm showed the elbow above the controller's axis, not below. Values the
+        /// player changed are kept.
+        /// </summary>
+        private static void Migrate()
+        {
+            var lines = File.ReadAllLines(FilePath);
+            foreach (var l in lines) if (l.TrimStart().StartsWith("settings_version", StringComparison.OrdinalIgnoreCase)) return;
+            var changed = new List<string>();
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var t = lines[i].Replace(" ", "");
+                if (t == "lift=3.5") { lines[i] = "lift = 5"; changed.Add("lift 3.5 -> 5"); }
+                else if (t == "forearm_pitch=20") { lines[i] = "forearm_pitch = -25"; changed.Add("forearm_pitch 20 -> -25"); }
+            }
+            var text = string.Join(Environment.NewLine, lines) + Environment.NewLine + Environment.NewLine + "# written by the mod: the version of these settings. Leave it." + Environment.NewLine + "settings_version = 2" + Environment.NewLine;
+            File.WriteAllText(FilePath, text, new UTF8Encoding(false));
+            Log.Line($"settings: moved a 0.1.0 file to version 2{(changed.Count > 0 ? ": " + string.Join(", ", changed) : ", no placement default left to change")}");
         }
 
         private static Col[] ParseColumns(string v, List<string> problems)
