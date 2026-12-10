@@ -131,7 +131,7 @@ Each claim is tagged:
 ## Extension packets for other mods (CustomAvatars 0.9.1)
 
 Another mod may send small packets through this sync instead of building a carrier of its own
-(StayPutVR does, for biting). The packet type is `Extension` (value 24): a channel byte, the
+(StayPutVR does, for biting, on channel 1; VisualCues 0.1.0 uses channel 2 for its call, its hello and the call's acknowledgement). The packet type is `Extension` (value 24): a channel byte, the
 handshake nonce of the target player (0 for everyone) and up to 64 bytes of data. Everything in
 sections 2 and 6 holds unchanged, because the packet goes through the same send point:
 
