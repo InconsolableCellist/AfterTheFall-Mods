@@ -6,6 +6,8 @@ Mods for **After the Fall**, the co-op VR zombie shooter by Vertigo Games, on St
 
 **LaserBeam** adds a soft beam of light from a gun's laser attachment to the laser dot, which scatters in haze, fog and smoke. Only you see it.
 
+**Stats** shows the end-of-mission stats live, on a small panel on your forearm: every player in rank order, with the leader of each stat in yellow. Only you see it.
+
 **StayPutVR** connects the game to the [StayPutVR](https://github.com/InconsolableCellist/StayPutVR) app. A zombie hit fires your shock device, a syringe heal vibrates it, and players who both allow it can bite each other.
 
 ## Quickstart
@@ -21,7 +23,7 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 
 **Settings** are plain text files that each mod creates on its first run, in `UserData\<mod name>\settings.txt` in the game folder. Saved changes apply while the game runs. The defaults need no editing.
 
-**Logs** are in `UserData\CustomAvatars\` (`status.md` and one `session-<time>.md` per run), `UserData\LaserBeam\log.md` and `UserData\StayPutVR\logs\`. MelonLoader's own log is `MelonLoader\Latest.log`. Those are the files to send when something breaks.
+**Logs** are in `UserData\CustomAvatars\` (`status.md` and one `session-<time>.md` per run), `UserData\LaserBeam\log.md`, `UserData\Stats\log.md` and `UserData\StayPutVR\logs\`. MelonLoader's own log is `MelonLoader\Latest.log`. Those are the files to send when something breaks.
 
 **Removing a mod** is deleting its DLL from `Mods`. Deleting `version.dll` from the game folder switches MelonLoader off entirely. Nothing is installed outside the game folder.
 
@@ -31,9 +33,10 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 |---|---|---|
 | [CustomAvatars](src/CustomAvatars/README.md) | 0.9.3 | Only to see your avatar. Players without it see your normal body |
 | [LaserBeam](src/LaserBeam/README.md) | 0.2.0 | No |
+| [Stats](src/Stats/README.md) | 0.1.0 | No |
 | [StayPutVR](src/StayPutVR/README.md) | 0.1.0 | Only for biting, which also needs CustomAvatars |
 
-Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing.
+Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. Stats 0.1.0 has not been played yet.
 
 ## Your avatar
 
@@ -52,7 +55,7 @@ For face tracking, run VRCFaceTracking with its OSC output set to `127.0.0.1`, p
 
 After the Fall puts everyone in a shared hub before a party forms, so strangers and the game's servers are always nearby. Every mod here follows these rules.
 
-- **Local first.** Your avatar and the laser beam are drawn on your own PC.
+- **Local first.** Your avatar, the laser beam and the stats panel are drawn on your own PC. Stats sends nothing at all; it reads only what the game already has.
 - **Nothing in the game is changed.** No mod touches position, size, hit boxes, damage, health, skins, unlocks, currency or anything the game saves or sends.
 - **Nothing is sent in the hub.** In a mission or lobby with your party, CustomAvatars sends a small hello. A player without the mod drops it unread. Nothing else is sent while anyone in the session has not answered it.
 - **What is sent is small.** Which avatar you wear, and your face tracking at 15 times a second in a few dozen bytes.
