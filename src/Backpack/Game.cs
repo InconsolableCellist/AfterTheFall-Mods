@@ -26,7 +26,14 @@ namespace Backpack
             public readonly bool Left;
             public readonly string Name;
             public HandBehaviour Behaviour;
-            public SnowbreedInteractableHandleSlot HandSlot, WristSlot;
+            /// <summary>
+            /// HandSlot holds what the hand grips. PowerSlot is HandBehaviour.wristSlot: the combat
+            /// device slot (ClientPlayerEquipment.Create fills it with CreatePowerSlot), which 0.1.0
+            /// took for the wrist and so refused everything. ItemSlot is HandBehaviour.inventorySlot,
+            /// the grab-release slot where the game keeps a floppy, syringe or grenade on the wrist.
+            /// </summary>
+            public SnowbreedInteractableHandleSlot HandSlot, PowerSlot, ItemSlot;
+            public ClientPlayerEquipment Equipment;
             public HandInputHandler Input;
 
             // Per-frame bookkeeping, owned by Bag.
@@ -104,7 +111,7 @@ namespace Backpack
         public static void Forget()
         {
             ClientGame = null; Players = null; Items = null; Haptics = null; Pawn = null; Head = null;
-            foreach (var h in Hands) { h.Behaviour = null; h.HandSlot = h.WristSlot = null; h.Input = null; h.HeldHandle = null; h.HeldPtr = IntPtr.Zero; h.InZone = h.WasInZone = h.WasGrabbing = false; h.PopAtFrame = -1; }
+            foreach (var h in Hands) { h.Behaviour = null; h.HandSlot = h.PowerSlot = h.ItemSlot = null; h.Equipment = null; h.Input = null; h.HeldHandle = null; h.HeldPtr = IntPtr.Zero; h.InZone = h.WasInZone = h.WasGrabbing = false; h.PopAtFrame = -1; }
             FindCache.Clear();
             _nextRefresh = 0;
         }
@@ -140,12 +147,21 @@ namespace Backpack
 
         private static void ReadHand(HandState h, HandBehaviour hb)
         {
-            if (!Alive(hb)) { h.Behaviour = null; h.HandSlot = h.WristSlot = null; return; }
+            if (!Alive(hb)) { h.Behaviour = null; h.HandSlot = h.PowerSlot = h.ItemSlot = null; h.Equipment = null; return; }
             if (Alive(h.Behaviour) && h.Behaviour.Pointer == hb.Pointer && Alive(h.HandSlot)) return;
             h.Behaviour = hb;
             h.HandSlot = hb.handSlot;
-            h.WristSlot = hb.wristSlot;
+            h.PowerSlot = hb.wristSlot;
+            h.ItemSlot = hb.inventorySlot;
+            try { h.Equipment = hb.playerEquipment; } catch { h.Equipment = null; }
             h.HeldHandle = null; h.HeldPtr = IntPtr.Zero;
+            Log.Line($"hands: {h.Name} hand slot {TypeName(h.HandSlot)}, power (combat device) slot {TypeName(h.PowerSlot)}, wrist item slot {TypeName(h.ItemSlot)}; equipment {(Alive(h.Equipment) ? "found" : "not found")}");
+        }
+
+        public static string TypeName(Il2CppObjectBase o)
+        {
+            if (!Alive(o)) return "none";
+            try { return o.TryCast<Il2CppSystem.Object>()?.GetIl2CppType().Name ?? "?"; } catch { return "?"; }
         }
 
         private static void ReadInput()
@@ -184,8 +200,8 @@ namespace Backpack
         {
             string Slot(SnowbreedInteractableHandleSlot s) => !Alive(s) ? "none" : s.HasInteractableInserted ? "holds an item" : "empty";
             return $"local pawn found; head {(Alive(Head) ? "found" : "not found")}; item system {(Alive(Items) ? "found" : "NOT found")}; haptics {(Alive(Haptics) ? "found" : "not found (no pulses)")}; " +
-                   $"left hand {(LeftHand.Ready ? "found" : "not found")} (hand slot {Slot(LeftHand.HandSlot)}, wrist slot {Slot(LeftHand.WristSlot)}, input {(Alive(LeftHand.Input) ? "found" : "not found")}), " +
-                   $"right hand {(RightHand.Ready ? "found" : "not found")} (hand slot {Slot(RightHand.HandSlot)}, wrist slot {Slot(RightHand.WristSlot)}, input {(Alive(RightHand.Input) ? "found" : "not found")}); " +
+                   $"left hand {(LeftHand.Ready ? "found" : "not found")} (hand slot {Slot(LeftHand.HandSlot)}, wrist item slot {Slot(LeftHand.ItemSlot)}, input {(Alive(LeftHand.Input) ? "found" : "not found")}), " +
+                   $"right hand {(RightHand.Ready ? "found" : "not found")} (hand slot {Slot(RightHand.HandSlot)}, wrist item slot {Slot(RightHand.ItemSlot)}, input {(Alive(RightHand.Input) ? "found" : "not found")}); " +
                    $"other players {OtherPlayers()}";
         }
 
@@ -193,7 +209,7 @@ namespace Backpack
         private static void Report(string line)
         {
             // Strip the per-frame slot contents from the comparison key: they change all the time.
-            var key = System.Text.RegularExpressions.Regex.Replace(line, @"(hand|wrist) slot (holds an item|empty)", "$1 slot");
+            var key = System.Text.RegularExpressions.Regex.Replace(line, @"(hand|wrist item) slot (holds an item|empty)", "$1 slot");
             if (key == _lastLine) return;
             _lastLine = key;
             Log.Line("game: " + line);

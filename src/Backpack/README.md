@@ -7,7 +7,7 @@ A backpack behind your head for After the Fall, so floppy disks and other wrist 
 
 You feel a short pulse when your hand enters the zone, and a stronger one when an item goes in or comes out. While a hand is in the zone a small dot sits on it. It is green when the held item can go in, blue when there is something to take out, red when the backpack is full or the item isn't accepted, and grey when there is nothing to do.
 
-Version 0.1.0. It has not been played yet. Please read **Limits** before you put mission loot in it.
+Version 0.1.1. Version 0.1.0 refused every item in the first VR test, and 0.1.1 fixes that; taking items out has not been played yet. Please read **Limits** before you put mission loot in it.
 
 ## Install
 
@@ -21,7 +21,7 @@ All settings are in `UserData\Backpack\settings.txt`. Saved changes apply within
 |---|---|---|
 | `enabled` | on | Off stores nothing new. Items already in the backpack stay there, and you can still take them out |
 | `capacity` | 8 | 1 to 64 items |
-| `accept` | wrist | `wrist`: anything the game's wrist slot takes. `floppies`: floppy disks only |
+| `accept` | wrist | `wrist`: floppy disks, boosters (syringes), grenades, key heads, fuel cells and grabbable mission items. Guns, melee weapons, ammo and junk stay out. `floppies`: floppy disks only |
 | `zone_radius` | 22 | cm. The radius of the sphere your hand reaches into |
 | `zone_up` | 5 | cm above your eyes |
 | `zone_back` | 20 | cm behind your eyes, along the direction you face (looking up or down doesn't move it) |
@@ -54,7 +54,7 @@ If the game crashes inside one of the mod's calls into the game, `crash-guard.tx
 
 **Floppy disks.** The game counts floppies once, when a mission ends: `SessionTrackingModule.CollectFloppiesOnPlayer` looks at the floppies in your hand and wrist slots and nothing else.
 
-- With `mission_end_floppies = on`, the mod moves floppies from the backpack into your **empty** wrist slots, then your empty hand slots, just before the game counts. It uses the game's own insert, so the game counts them as if you had put them there.
+- With `mission_end_floppies = on`, the mod moves floppies from the backpack into your **empty** wrist slots, then your empty hand slots, just before the game counts. These are the equipment's own `Left/RightWristSlot` and `Left/RightHandSlot`, which are the slots the game counts, and the game's `CanAcceptInteractable` decides whether a slot takes the floppy. It uses the game's own insert, so the game counts them as if you had put them there.
 - That is at most four floppies, fewer if your slots are full. Any floppies left over stay in the backpack, aren't counted, and are named in the log.
 - The mod never credits a floppy itself. **Before you extract, keep your wrists free, or take the floppies out and hold them.**
 
@@ -75,7 +75,7 @@ These findings come from the Il2CppDumper output of the installed build (`dump.c
 
 - A slot is a stack (`RingBuffer`, `MaxInteractableStackCount`, `InsertedInteractables`) and has a server network id (`NetId`).
 - Holding an item means that the item's handle is in the hand slot.
-- `HandBehaviour` holds three slots: `handSlot`, `wristSlot` and `inventorySlot`, which is the grab-release slot. `HandInteractor` exposes the same three as `HandleSlot`, `WristSlot` and `GrabReleaseSlot`.
+- `HandBehaviour` holds three slots: `handSlot`, `wristSlot` and `inventorySlot`. Despite its name, `wristSlot` is the combat-device **power** slot: `ClientPlayerEquipment.Create` (RVA 0x2751900) builds it with `CreatePowerSlot`. The slot that keeps a floppy, syringe or grenade on your wrist is `inventorySlot`, a grab-release slot built with `CreateGrabReleaseSlot`. `HandInteractor` exposes the same three as `HandleSlot`, `WristSlot` and `GrabReleaseSlot`.
 - `ClientPlayerEquipment` (a `PlayerEquipment<,>`) names `Left/RightHandSlot`, `Left/RightPowerSlot` (combat devices) and `Left/RightWristSlot`. Together these are its `HandleSlots`.
 
 **What the wrist takes.** `ClientPlayerEquipment.WristSlotAcceptedTypes` is filled by the class's static constructor (RVA 0x2752EA0) with these types:
@@ -87,7 +87,7 @@ These findings come from the Il2CppDumper output of the installed build (`dump.c
 - `FloppyDiskItem`
 - `GrabbableItem`
 
-`PowerSlotAcceptedTypes` holds the three combat devices. The mod asks the hand's own wrist slot with `IsInteractableTypeAccepted(handle)`, which checks the type only, so a full wrist still counts. It falls back to the list above.
+`PowerSlotAcceptedTypes` holds the three combat devices. Version 0.1.0 asked `HandBehaviour.wristSlot` (the power slot) whether it takes an item, so it refused every floppy and booster. Version 0.1.1 accepts by item type, using the list above.
 
 **Networking of slots.** `ClientInteractableSlotNetworking` watches the registered slots. Each local insert, remove, hide, unhide or stack-size change becomes an `InteractableSlotAction` in an `InteractableSlotClientChangeTransactionNetworkMessage`. On the server, `ServerInteractableSlotTransactionChecker.IsClientTransactionValid` replays the transaction on copies of the slots and accepts it or not, and the server sends the slot states back (`InteractableSlotStatesNetworkMessage`). A slot the mod creates would have no server id, so it can't be a real slot.
 
@@ -97,7 +97,7 @@ These findings come from the Il2CppDumper output of the installed build (`dump.c
 - Each item has a `SnowbreedInteractor`, found with `SnowbreedItemSystem.TryGetInteractorByHandle`. Its `TryInsertItemIntoSlot(slot)` is the game's own way to put an item into a slot, and the mod uses it to take an item out.
 - On release the game sends `ItemThrownNetworkMessage`.
 
-**Floppies.** `SessionTrackingModule.CollectFloppiesOnPlayer` (RVA 0x26990B0) is called only from `HandleOnPreSessionStateChangedEvent`, at the end of a mission.
+**Floppies.** `SessionTrackingModule.CollectFloppiesOnPlayer` (RVA 0x26990B0) is called only from `HandleOnPreSessionStateChangedEvent` (RVA 0x2699BB0), on every session state change (Inactive, Active, Ended). The mod's prefix on `HandleOnPreSessionStateChangedEvent` acts only for `Ended`. Version 0.1.0 hooked `CollectFloppiesOnPlayer` directly, which also fired at the start of a mission.
 
 - It walks `PlayerEquipment.HandleSlots` and calls `CollectFloppyFromSlot` (RVA 0x26995D0) on each slot.
 - `CollectFloppyFromSlot` adds each floppy's resource with `Inventory.AddResource` and reports it with `ClientSessionGameSystem.OnFloppyCollected`, which sends `SessionFloppyCollectedNetworkMessage`.
@@ -111,7 +111,7 @@ These findings come from the Il2CppDumper output of the installed build (`dump.c
 
 Start a solo mission. Keep the MelonLoader console visible, or open `UserData\Backpack\log.md` afterwards.
 
-1. **Startup.** The console shows the `Backpack 0.1.0` line. The log has a `patch: installed a prefix ...` line, and a `game:` line in which the hands, the head and the item system are `found`.
+1. **Startup.** The console shows the `Backpack 0.1.1` line. The log has a `patch: installed a prefix ...` line, two `hands:` lines naming each hand's slot types, and a `game:` line in which the hands, the head and the item system are `found`.
 2. **Zone.** Reach over each shoulder with an empty hand. You should feel a small pulse and see a grey dot on the hand. If the zone is in the wrong place, change `zone_back`, `zone_up` and `zone_radius` while the game runs.
 3. **Store a floppy.** Pick one up, reach back and let go. Check:
    - there is a strong pulse;
@@ -122,7 +122,7 @@ Start a solo mission. Keep the MelonLoader console visible, or open `UserData\Ba
 4. **Refusal.** Let go of a gun or a junk item behind your head. It should drop normally, and the log should have a `store REFUSED` line.
 5. **Take out.** Reach back with an empty hand and grip. The last item stored should appear in your hand, held normally, with a `retrieved (...)` line in the log. Do it again for the next item. Also check that the item can be thrown, put on the wrist and used afterwards.
 6. **Walk, then take out.** Store something, walk or teleport about 30 m, then take it out. Watch for a `LEFT the backpack` line or the item snapping somewhere else. That would mean the server refused the insert.
-7. **Mission end.** Finish a mission with two or three floppies in the backpack and your wrists empty. The log should show `mission end:` lines with `retrieved (mission end) into the left wrist ...`. Check that the end screen counts all of them.
+7. **Mission end.** Finish a mission with two or three floppies in the backpack and your wrists empty. The log should show `session: state changing to Ended`, then `mission end:` lines with `retrieved (mission end) into the left wrist ...`. At mission start there should be `session: state changing to Active` and no `mission end:` line. Check that the end screen counts all of them.
 8. **Desktop keys** (optional). While holding an item, press F6, then F7, then F5. The log should show each step.
 9. **Co-op** (later, with a friend who has no mod). Store an item and ask what they saw. Then try a mission end with floppies in the backpack.
 

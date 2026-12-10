@@ -4,10 +4,11 @@ using System.Runtime.InteropServices;
 using Backpack;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
+using Il2CppVertigo.Snowbreed;
 using Il2CppVertigo.Snowbreed.Client;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(Core), "Backpack", "0.1.0", "Foxipso")]
+[assembly: MelonInfo(typeof(Core), "Backpack", "0.1.1", "Foxipso")]
 [assembly: MelonGame("Vertigo Games", "AfterTheFall")]
 
 namespace Backpack
@@ -17,7 +18,7 @@ namespace Backpack
     /// over your shoulder and it goes in; grip there with an empty hand and the top item comes out.
     /// See Bag for what "in the backpack" means to the game, and README.md for the research.
     ///
-    /// One Harmony prefix, on SessionTrackingModule.CollectFloppiesOnPlayer (mission end), so
+    /// One Harmony prefix, on SessionTrackingModule.HandleOnPreSessionStateChangedEvent (acting at mission end only), so
     /// floppy disks in the backpack can go into your slots before the game counts them. Everything
     /// else is polled in OnUpdate. The mod sends nothing of its own; the game's own release and
     /// slot-insert messages go out as they would for any grab or drop. Every entry point catches
@@ -25,7 +26,7 @@ namespace Backpack
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.1.1";
         public static MelonLogger.Instance Logger;
 
         public override void OnInitializeMelon()
@@ -75,27 +76,35 @@ namespace Backpack
 
     public static class Patches
     {
-        // From the 2026-12-08 dump: SessionTrackingModule.CollectFloppiesOnPlayer, one method at this RVA.
-        private const long DumpRva = 0x26990B0;
+        // From the 2026-12-08 dump: SessionTrackingModule.HandleOnPreSessionStateChangedEvent, one
+        // method at this RVA. It calls CollectFloppiesOnPlayer first thing, on every state change
+        // (0.1.0 patched CollectFloppiesOnPlayer itself and so also fired at mission start); the
+        // prefix acts only when the new state is Ended.
+        private const long DumpRva = 0x2699BB0;
+        private const string Target = "HandleOnPreSessionStateChangedEvent";
 
         public static void Install(HarmonyLib.Harmony harmony)
         {
             var cls = Il2CppClassPointerStore<SessionTrackingModule>.NativeClassPtr;
-            var target = AccessTools.Method(typeof(SessionTrackingModule), "CollectFloppiesOnPlayer");
-            if (cls == IntPtr.Zero || target == null) { Log.Headline("patch: OFF, SessionTrackingModule.CollectFloppiesOnPlayer is not in the game; floppies in the backpack at mission end are not moved into your slots"); return; }
-            var native = NativePointer(cls, "CollectFloppiesOnPlayer", 0);
+            var target = AccessTools.Method(typeof(SessionTrackingModule), Target);
+            if (cls == IntPtr.Zero || target == null) { Log.Headline($"patch: OFF, SessionTrackingModule.{Target} is not in the game; floppies in the backpack at mission end are not moved into your slots"); return; }
+            var native = NativePointer(cls, Target, 3);
             var stub = NativePointer(Il2CppClassPointerStore<Il2CppSystem.Object>.NativeClassPtr, ".ctor", 0);
             var rva = native.ToInt64() - GameAssemblyBase();
-            Log.Line($"patch: native CollectFloppiesOnPlayer RVA 0x{rva:X} (dump 0x{DumpRva:X}), the empty-method stub 0x{stub.ToInt64() - GameAssemblyBase():X}");
+            Log.Line($"patch: native {Target} RVA 0x{rva:X} (dump 0x{DumpRva:X}), the empty-method stub 0x{stub.ToInt64() - GameAssemblyBase():X}");
             if (native == IntPtr.Zero || native == stub) { Log.Headline("patch: OFF, the native method is unknown or shared with other methods; floppies in the backpack at mission end are not moved into your slots"); return; }
             if (rva != DumpRva) Log.Headline("patch: the game changed since the dump of 2026-12-08 (the RVA differs). The target is not the empty stub, so it is patched.");
-            harmony.Patch(target, prefix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(CollectPrefix))));
-            Log.Line("patch: installed a prefix on SessionTrackingModule.CollectFloppiesOnPlayer (mission end)");
+            harmony.Patch(target, prefix: new HarmonyMethod(typeof(Patches).GetMethod(nameof(PrePrefix))));
+            Log.Line($"patch: installed a prefix on SessionTrackingModule.{Target} (acts on the state Ended only)");
         }
 
-        public static void CollectPrefix()
+        public static void PrePrefix(SessionGameSystem.ESessionState sessionState)
         {
-            try { Bag.BeforeFloppyCollection(); }
+            try
+            {
+                Log.Line($"session: state changing to {sessionState}");
+                if (sessionState == SessionGameSystem.ESessionState.Ended) Bag.BeforeFloppyCollection();
+            }
             catch (Exception e) { Log.Fail("moving floppies into slots at mission end", e); }
         }
 

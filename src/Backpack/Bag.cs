@@ -205,24 +205,19 @@ namespace Backpack
                 reason = floppy ? "a floppy disk" : "not a floppy disk and `accept = floppies`";
                 return floppy;
             }
-            // The game's own test: would this hand's wrist slot take this item type? (Type only:
-            // CanAcceptInteractable would also say no when the wrist is full, which is the point.)
-            if (Game.Alive(h.WristSlot))
-            {
-                try
-                {
-                    var ok = h.WristSlot.IsInteractableTypeAccepted(handle);
-                    reason = ok ? "the wrist slot takes this type" : "the wrist slot does not take this type";
-                    return ok;
-                }
-                catch (Exception e) { Log.Fail("WristSlot.IsInteractableTypeAccepted", e); }
-            }
-            // Fallback: ClientPlayerEquipment.WristSlotAcceptedTypes as read from the game's code
-            // (its static constructor, 2026-12-08 dump).
-            var t = item.TryCast<BoosterItem>() != null || item.TryCast<ClientExplosiveItem>() != null || item.TryCast<GeneratorFuelCell>() != null ||
-                    item.TryCast<HarvesterKeyHeadItem>() != null || item.TryCast<FloppyDiskItem>() != null || item.TryCast<GrabbableItem>() != null;
-            reason = t ? "one of the wrist slot's types (fallback list)" : "not one of the wrist slot's types (fallback list)";
-            return t;
+            // By item type. 0.1.0 asked HandBehaviour.wristSlot, which is the combat-device power
+            // slot, so it refused every floppy and booster (test of 2026-12-10). The types below are
+            // ClientPlayerEquipment.WristSlotAcceptedTypes from the game's static constructor:
+            // what a wrist or hand keeps besides guns, melee weapons, ammo and junk.
+            string kind = null;
+            if (item.TryCast<FloppyDiskItem>() != null) kind = "a floppy disk";
+            else if (item.TryCast<BoosterItem>() != null) kind = "a booster (syringe)";
+            else if (item.TryCast<ClientExplosiveItem>() != null) kind = "an explosive (grenade)";
+            else if (item.TryCast<HarvesterKeyHeadItem>() != null) kind = "a key head";
+            else if (item.TryCast<GeneratorFuelCell>() != null) kind = "a fuel cell";
+            else if (item.TryCast<GrabbableItem>() != null) kind = "a grabbable mission item";
+            reason = kind ?? $"not a wrist item ({Game.TypeName(item)}; guns, melee weapons, ammo and junk stay out)";
+            return kind != null;
         }
 
         /// <summary>
@@ -385,8 +380,10 @@ namespace Backpack
         // ---------------------------------------------------------------- mission end
 
         /// <summary>
-        /// Called (Harmony prefix) just before SessionTrackingModule.CollectFloppiesOnPlayer, which
-        /// the game runs once when a mission ends: it counts the floppy disks in your hand, power
+        /// Called (Harmony prefix on SessionTrackingModule.HandleOnPreSessionStateChangedEvent, only
+        /// for the state Ended) just before the game runs CollectFloppiesOnPlayer. That method runs
+        /// on every session state change (0.1.0 hooked it directly and so fired at mission start
+        /// too), but only the Ended call matters: it counts the floppy disks in your hand, power
         /// and wrist slots (PlayerEquipment.HandleSlots) and nothing else. Floppies still in the
         /// backpack would not count, so they go into your empty wrist slots, then empty hand slots,
         /// through the game's own insert. Floppies left over (more floppies than empty slots) are
@@ -400,22 +397,34 @@ namespace Backpack
             if (floppies == 0) return;
             if (!Settings.Current.MissionEndFloppies) { _floppiesUncounted += floppies; Log.Headline($"mission end: `mission_end_floppies = off`, so the {floppies} floppy disk(s) in the backpack are NOT counted"); return; }
             if (!Game.Ready) Game.Refresh();
-            var slots = new List<(SnowbreedInteractableHandleSlot slot, string name, Game.HandState hand)>
+            // The slots the game counts are PlayerEquipment.HandleSlots, so the candidates come from
+            // the equipment itself: its wrist slots first, then its hand slots. The game's own
+            // CanAcceptInteractable decides (type, and that the slot has room).
+            var slots = new List<(SnowbreedInteractableHandleSlot slot, string name)>();
+            var eq = Game.Alive(Game.LeftHand.Equipment) ? Game.LeftHand.Equipment : Game.RightHand.Equipment;
+            if (Game.Alive(eq))
             {
-                (Game.LeftHand.WristSlot, "left wrist", Game.LeftHand), (Game.RightHand.WristSlot, "right wrist", Game.RightHand),
-                (Game.LeftHand.HandSlot, "left hand", Game.LeftHand), (Game.RightHand.HandSlot, "right hand", Game.RightHand),
-            };
+                try { slots.Add((eq.LeftWristSlot, "left wrist")); slots.Add((eq.RightWristSlot, "right wrist")); slots.Add((eq.LeftHandSlot, "left hand")); slots.Add((eq.RightHandSlot, "right hand")); }
+                catch (Exception ex) { Log.Fail("reading the equipment's slots at mission end", ex); }
+            }
+            if (slots.Count == 0)
+            {
+                Log.Line("mission end: no ClientPlayerEquipment; trying the hands' own wrist item and hand slots");
+                slots.Add((Game.LeftHand.ItemSlot, "left wrist")); slots.Add((Game.RightHand.ItemSlot, "right wrist"));
+                slots.Add((Game.LeftHand.HandSlot, "left hand")); slots.Add((Game.RightHand.HandSlot, "right hand"));
+            }
+            foreach (var (slot, name) in slots) Log.Line($"mission end: candidate {name} slot {Game.TypeName(slot)}, {(Game.Alive(slot) && slot.HasInteractableInserted ? "holds an item" : "empty")}");
             for (var i = Stack.Count - 1; i >= 0; i--)
             {
                 var e = Stack[i];
                 if (!e.IsFloppy) continue;
                 var placed = false;
-                foreach (var (slot, name, hand) in slots)
+                foreach (var (slot, name) in slots)
                 {
                     try
                     {
                         if (!Game.Alive(slot) || slot.HasInteractableInserted) continue;
-                        if (!slot.IsInteractableTypeAccepted(e.Handle)) continue;
+                        if (!slot.CanAcceptInteractable(e.Handle)) { Log.Line($"mission end: the {name} slot does not take {e.Name}"); continue; }
                     }
                     catch (Exception ex) { Log.Fail($"checking the {name} slot at mission end", ex); continue; }
                     Stack.RemoveAt(i);
