@@ -12,8 +12,10 @@ namespace VisualCues.Cues
     /// Ctrl+Shift+2) sends one packet with your head position and your in-game name, buzzes the hand that
     /// clicked, and flashes "Call sent" (or why nobody could be called). Receiving: a marker to
     /// the caller with their name and distance for <c>call_duration_seconds</c>, refreshed by
-    /// every new call, that goes away when you are within <c>call_dismiss_meters</c> of them and
-    /// facing them.
+    /// every new call, however near the caller is (0.1.0 hid a call at once when the caller
+    /// was within 6 m and you faced them; the headset test asked for every call to show). Each
+    /// call also flashes "&lt;name&gt; calls you". <c>call_clear_meters</c> above 0 brings the
+    /// early clearing back.
     ///
     /// The marker follows the caller's live head: CustomAvatars' view of their body when it has
     /// one (<c>NetSync.TryGetPeerPoints</c>), otherwise the head of the teammate standing nearest
@@ -74,6 +76,7 @@ namespace VisualCues.Cues
             if (version != Core.Version) CueLog.Line($"the caller runs VisualCues {version}, this is {Core.Version}; the call still works");
             if (!Settings.CallShowIncoming) return;
             Show(host, name, pos, fake: false);
+            CueHud.Flash($"{name} calls you", CueHud.SummonColor, 2.5f);
         }
 
         private static void Show(int host, string name, Vector3 pos, bool fake)
@@ -96,7 +99,7 @@ namespace VisualCues.Cues
             var back = -GameRefs.HeadForward; back.y = 0f;
             if (back.sqrMagnitude < 0.01f) back = Vector3.back;
             var pos = GameRefs.HeadPosition + back.normalized * 8f;
-            CueLog.Headline($"Fake incoming call placed 8 m behind you at {Interop.Vec(pos)}. Turn and walk to it: it goes away within {Settings.CallDismissMeters:0} m while you face it.");
+            CueLog.Headline($"Fake incoming call placed 8 m behind you at {Interop.Vec(pos)}. {(Settings.CallClearMeters > 0 ? $"Turn and walk to it: it goes away within {Settings.CallClearMeters:0} m while you face it." : "It stays for call_duration_seconds.")}");
             Show(-1, "Test call", pos, fake: true);
         }
 
@@ -132,7 +135,7 @@ namespace VisualCues.Cues
                 }
                 if (ReachedCaller(e.LastPos))
                 {
-                    CueLog.Line($"call from \"{e.Name}\" dismissed: within {Settings.CallDismissMeters:0} m and facing them");
+                    CueLog.Line($"call from \"{e.Name}\" cleared: within {Settings.CallClearMeters:0} m and facing them");
                     Entries.RemoveAt(i);
                     continue;
                 }
@@ -152,7 +155,7 @@ namespace VisualCues.Cues
 
         private static bool ReachedCaller(Vector3 callerHead)
         {
-            var limit = Settings.CallDismissMeters;
+            var limit = Settings.CallClearMeters;
             if (limit <= 0f || !GameRefs.HeadValid) return false;
             var dir = callerHead - GameRefs.HeadPosition;
             if (dir.magnitude > limit) return false;

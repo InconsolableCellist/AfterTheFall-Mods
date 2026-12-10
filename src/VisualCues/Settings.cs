@@ -63,14 +63,14 @@ namespace VisualCues
         // ---- the call ----------------------------------------------------------------------
         private static readonly Entry _enabled = B("enabled", true, "on or off. Off: nothing is drawn, nothing is sent.");
         private static readonly Entry _call = B("call", true, "on or off. Double-click a thumbstick to call the other VisualCues players to you (needs CustomAvatars 0.9.1 or newer on every player in the session).");
-        private static readonly Entry _callStick = T("call_stick", "right", "right, left or either. Which stick's click sends the call. The game uses the movement stick's click for sprint, so right (the turning stick) is the default. Left-handed players may want left.");
+        private static readonly Entry _callStick = T("call_thumbstick", "left", "left, right or either. Which stick's click sends the call. Left is the default (the first headset test asked for it). The left stick's click is also the game's sprint, so a double click toggles sprint twice: with toggle sprint you end up where you started.");
         private static readonly Entry _callPress = T("call_press", "double", "double (two clicks within call_double_click_seconds), single, or hold (call_hold_seconds). A click while the other stick is also held in is ignored (StayPutVR's arm gesture).");
         private static readonly Entry _callDouble = N("call_double_click_seconds", 0.45f, 0.15f, 1.5f, "seconds. Two clicks closer together than this are a double click.");
         private static readonly Entry _callHold = N("call_hold_seconds", 0.6f, 0.1f, 5f, "seconds the stick must stay clicked, when call_press = hold.");
         private static readonly Entry _callShow = B("call_show_incoming", true, "on or off. Show other players' calls. A hearing player who only wants to send sets this off.");
         private static readonly Entry _callFlash = B("call_sent_flash", true, "on or off. Flash 'Call sent' on your own view.");
-        private static readonly Entry _callDismiss = N("call_dismiss_meters", 6f, 0f, 100f, "metres. The caller's marker goes away once you are this close and facing them. 0 = never.");
-        private static readonly Entry _callFacing = N("call_facing_angle", 30f, 5f, 90f, "degrees. How squarely you must face the caller for call_dismiss_meters to count.");
+        private static readonly Entry _callDismiss = N("call_clear_meters", 0f, 0f, 100f, "metres. 0 (the default): every call shows for call_duration_seconds, however near the caller is. Above 0: the marker goes away once you are this close and facing them.");
+        private static readonly Entry _callFacing = N("call_facing_angle", 30f, 5f, 90f, "degrees. How squarely you must face the caller for call_clear_meters to count.");
         private static readonly Entry _callCooldown = N("call_cooldown_seconds", 1.5f, 0.5f, 60f, "seconds. No second call inside this window.");
         private static readonly Entry _callDuration = N("call_duration_seconds", 8f, 1f, 120f, "seconds the caller's marker stays (a new call restarts it).");
         private static readonly Entry _callHaptics = B("call_haptics", true, "on or off. Buzz the hand that clicked when the call went out.");
@@ -98,15 +98,17 @@ namespace VisualCues
         private static readonly Entry _swarmAggro = B("swarm_aggro_only", true, "on or off. Count only enemies that arrive already hunting (a horde), not ones placed idle in the level.");
         private static readonly Entry _swarmDuration = N("swarm_duration_seconds", 6f, 1f, 60f, "seconds the swarm marker stays; it follows the swarm as it moves.");
         private static readonly Entry _big = B("big_enemy", true, "on or off. A marker toward a special or boss enemy (Smasher, Jock and so on) when it appears or roars.");
-        private static readonly Entry _bigRange = N("big_enemy_range_meters", 60f, 5f, 500f, "metres. Special enemies farther away get no marker.");
+        private static readonly Entry _bigRange = N("big_enemy_range_meters", 80f, 5f, 500f, "metres. A special enemy within this gets a marker; every special also gets a short text notice with its kind and direction, at any distance.");
         private static readonly Entry _bigDuration = N("big_enemy_duration_seconds", 6f, 1f, 60f, "seconds the big-enemy marker stays.");
-        private static readonly Entry _combat = B("combat_flash", true, "on or off. Flash COMBAT when the fight starts (when the game's music switches to combat).");
+        private static readonly Entry _combat = B("combat_flash", true, "on or off. Flash COMBAT when the fight starts (when the game's music switches to combat) and OUT OF COMBAT when it has been over for combat_end_seconds.");
+        private static readonly Entry _combatSeconds = N("combat_flash_seconds", 4f, 1f, 20f, "seconds the COMBAT and OUT OF COMBAT notices stay.");
+        private static readonly Entry _combatEnd = N("combat_end_seconds", 4f, 0f, 60f, "seconds the game must stay out of combat before OUT OF COMBAT shows. The game's threat phase flickers in and out of combat during a fight; this keeps that from flashing.");
 
         // ---- the world ---------------------------------------------------------------------
         private static readonly Entry _handles = B("handles", true, "on or off. A marker on a drawer, locker, door or anything with a handle that someone else opens.");
         private static readonly Entry _handleRange = N("handle_range_meters", 30f, 2f, 200f, "metres. Handles farther away get no marker.");
         private static readonly Entry _handleDuration = N("handle_duration_seconds", 4f, 1f, 60f, "seconds the handle marker stays.");
-        private static readonly Entry _downed = B("teammate_downed", true, "on or off. A marker on a teammate who goes down, until they are back up.");
+        private static readonly Entry _downed = B("teammate_downed", true, "on or off. A short text notice, '<name> is down', when a teammate goes down, unless the game's own killfeed already shows them. No marker and no direction.");
         private static readonly Entry _rules = B("sound_rules", true, "on or off. Markers for positioned game sounds whose FMOD event path contains a word from sound_rule_words.");
         private static readonly Entry _ruleWords = T("sound_rule_words", "alarm=ALARM, siren=ALARM, horde=HORDE, scream=SCREAM, explosion=BLAST",
             "word=LABEL pairs, comma separated, matched case-blind against the sound's FMOD event path. log_sounds and Ctrl+Shift+4 show the real paths.");
@@ -132,7 +134,7 @@ namespace VisualCues
         public static float CallHoldSeconds => _callHold.F;
         public static bool CallShowIncoming => _callShow.B;
         public static bool CallSentFlash => _callFlash.B;
-        public static float CallDismissMeters => _callDismiss.F;
+        public static float CallClearMeters => _callDismiss.F;
         public static float CallFacingAngle => _callFacing.F;
         public static float CallCooldownSeconds => _callCooldown.F;
         public static float CallDurationSeconds => _callDuration.F;
@@ -162,6 +164,8 @@ namespace VisualCues
         public static float BigEnemyRangeMeters => _bigRange.F;
         public static float BigEnemyDurationSeconds => _bigDuration.F;
         public static bool CombatFlash => _combat.B;
+        public static float CombatFlashSeconds => _combatSeconds.F;
+        public static float CombatEndSeconds => _combatEnd.F;
 
         public static bool Handles => _handles.B;
         public static float HandleRangeMeters => _handleRange.F;
@@ -232,6 +236,13 @@ namespace VisualCues
             CueLog.Line($"settings: wrote the defaults to `{ModPaths.SettingsFile}`");
         }
 
+        /// <summary>
+        /// Keys 0.1.0 wrote whose default changed after the headset test. They were renamed so a
+        /// settings file 0.1.0 created takes the new defaults instead of keeping the old ones.
+        /// </summary>
+        private static readonly HashSet<string> Retired = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "call_stick", "call_dismiss_meters" };
+        private static readonly HashSet<string> _retiredLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         private static void Read(out List<string> problems)
         {
             problems = new List<string>();
@@ -245,6 +256,7 @@ namespace VisualCues
                 if (eq <= 0) { problems.Add($"not `key = value`: `{line}`"); continue; }
                 var key = line.Substring(0, eq).Trim();
                 var val = line.Substring(eq + 1).Trim();
+                if (Retired.Contains(key)) { if (_retiredLogged.Add(key)) CueLog.Line($"settings: `{key}` is no longer read (0.2.0 renamed it); its value `{val}` is ignored"); continue; }
                 if (!ByKey.TryGetValue(key, out var e)) { problems.Add($"unknown key `{key}`"); continue; }
                 seen.Add(key);
                 Parse(e, val, problems);

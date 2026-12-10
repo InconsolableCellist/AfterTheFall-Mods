@@ -34,9 +34,9 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 | [CustomAvatars](src/CustomAvatars/README.md) | 0.9.3 | Only to see your avatar. Players without it see your normal body |
 | [LaserBeam](src/LaserBeam/README.md) | 0.2.0 | No |
 | [StayPutVR](src/StayPutVR/README.md) | 0.1.0 | Only for biting, which also needs CustomAvatars |
-| [VisualCues](src/VisualCues/README.md) | 0.1.0 | Only for the call, which also needs CustomAvatars |
+| [VisualCues](src/VisualCues/README.md) | 0.2.0 | Only for the call, which also needs CustomAvatars |
 
-Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. VisualCues 0.1.0 has not been in a headset yet.
+Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. VisualCues has had one two-player headset run, on 0.1.0; 0.2.0 fixes what it found.
 
 ## Your avatar
 

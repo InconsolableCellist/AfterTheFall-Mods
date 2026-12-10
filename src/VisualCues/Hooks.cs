@@ -41,9 +41,10 @@ namespace VisualCues
         {
             try
             {
-                var utils = typeof(IL2CPP).Assembly.GetType("Il2CppInterop.Runtime.Il2CppInteropUtils");
-                var lookup = utils?.GetMethod("GetIl2CppMethodInfoPointerFieldForGeneratedMethod", BindingFlags.Public | BindingFlags.Static);
-                var field = lookup?.Invoke(null, new object[] { method }) as FieldInfo;
+                // The utility lives in Il2CppInterop.Common, not Runtime: 0.1.0 looked it up by
+                // reflection in the Runtime assembly, found nothing, and refused every patch
+                // ("native method not found", the 2026-12-10 headset test).
+                var field = Il2CppInterop.Common.Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(method);
                 if (field != null)
                 {
                     var methodInfoPtr = (IntPtr)field.GetValue(null);

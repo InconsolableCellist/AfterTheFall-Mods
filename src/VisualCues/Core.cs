@@ -9,7 +9,7 @@ using VisualCues.Game;
 using VisualCues.Hud;
 using VisualCues.Net;
 
-[assembly: MelonInfo(typeof(Core), "VisualCues", "0.1.0", "Foxipso")]
+[assembly: MelonInfo(typeof(Core), "VisualCues", Core.Version, "Foxipso")]
 [assembly: MelonGame("Vertigo Games", "AfterTheFall")]
 
 namespace VisualCues
@@ -33,7 +33,7 @@ namespace VisualCues
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
 
         public static MelonLogger.Instance Log { get; private set; }
         private static int _mainThread;

@@ -43,7 +43,19 @@ namespace VisualCues.Game
             public bool Spawned;    // appeared after the baseline
         }
 
-        private static readonly string[] Forms = { "Smasher", "Eater", "Spitter", "Jock", "Crawler", "Brute", "Skimmer", "Gunner", "Charger", "Popper" };
+        /// <summary>
+        /// Skin-name fragment to the label a player sees, first match wins. The EEnemyForm names
+        /// plus the skin names the 2026-12-10 headset test logged for specials that matched none
+        /// of them: <c>Juggernaut_LMG</c> (the gunner), <c>Juggernaut_Charge</c> (the charger) and
+        /// <c>Loot_Goblin</c>. Regular zombies are <c>Common_Fast</c> and <c>Common_Slow</c>.
+        /// </summary>
+        private static readonly (string Needle, string Label)[] Forms =
+        {
+            ("Juggernaut_LMG", "GUNNER"), ("Juggernaut_Charge", "CHARGER"), ("Juggernaut", "JUGGERNAUT"),
+            ("Loot_Goblin", "LOOT GOBLIN"), ("Goblin", "LOOT GOBLIN"),
+            ("Smasher", "SMASHER"), ("Eater", "EATER"), ("Spitter", "SPITTER"), ("Jock", "JOCK"), ("Crawler", "CRAWLER"),
+            ("Brute", "BRUTE"), ("Skimmer", "SKIMMER"), ("Gunner", "GUNNER"), ("Charger", "CHARGER"), ("Popper", "POPPER"),
+        };
 
         private static readonly Dictionary<IntPtr, Enemy> ByPtr = new Dictionary<IntPtr, Enemy>();
         private static readonly Dictionary<IntPtr, Enemy> ByVoice = new Dictionary<IntPtr, Enemy>();
@@ -94,22 +106,27 @@ namespace VisualCues.Game
                 if (ent == null) continue;
                 var ptr = ent.Pointer;
                 if (ptr == IntPtr.Zero) continue;
+                var fresh = false;
                 if (!ByPtr.TryGetValue(ptr, out var e))
                 {
                     e = Describe(ent, ptr, now);
                     if (e == null) continue;
                     ByPtr[ptr] = e;
                     if (e.VoicePtr != IntPtr.Zero) ByVoice[e.VoicePtr] = e;
-                    if (!_baseline && e.Ptr != IntPtr.Zero)
-                    {
-                        e.Spawned = true;
-                        try { Spawned?.Invoke(e); } catch (Exception x) { CueLog.Line($"a spawn listener threw {x.GetType().Name}: {x.Message}"); }
-                    }
+                    e.Spawned = !_baseline && e.Ptr != IntPtr.Zero;
+                    fresh = e.Spawned;
                 }
                 if (e.Ptr == IntPtr.Zero) { Seen.Add(ptr); continue; } // background zombie: remembered, skipped
                 Seen.Add(ptr);
                 try { e.Head = e.Entity.HumanoidSkinnedTransformModule.HeadPosition; e.Alive = true; }
                 catch { e.Alive = false; }
+                // Announced only now that Head is read. 0.1.0 raised Spawned before it, so every
+                // new enemy stood at the world origin: specials were "260 to 516 m away" in the
+                // headset test and no swarm was ever in range.
+                if (fresh)
+                {
+                    try { Spawned?.Invoke(e); } catch (Exception x) { CueLog.Line($"a spawn listener threw {x.GetType().Name}: {x.Message}"); }
+                }
             }
 
             Gone.Clear();
@@ -156,13 +173,12 @@ namespace VisualCues.Game
             try { tname = z.HumanoidSkinnedTransformModule?.Name ?? ""; } catch { }
             foreach (var f in Forms)
             {
-                if (e.SkinName.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0 || tname.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0)
-                { e.Form = f.ToUpperInvariant(); break; }
+                if (e.SkinName.IndexOf(f.Needle, StringComparison.OrdinalIgnoreCase) >= 0 || tname.IndexOf(f.Needle, StringComparison.OrdinalIgnoreCase) >= 0)
+                { e.Form = f.Label; break; }
             }
             if (e.SkinName.Length == 0) e.SkinName = tname;
-            // The big ones the game gives their own music layer (MusicAudioEventField's
-            // MUSIC_SPECIAL_SMASHER and _JOCK) or that are plainly big, whatever EnemyType says.
-            if (e.Form == "SMASHER" || e.Form == "JOCK" || e.Form == "BRUTE") e.Special = true;
+            // Every named form is a special to a player, whatever EnemyType says.
+            if (e.Form.Length > 0) e.Special = true;
             if (_formsLogged < 60 && (e.Special || _formsLogged < 20))
             {
                 _formsLogged++;

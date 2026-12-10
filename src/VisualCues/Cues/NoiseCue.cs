@@ -170,6 +170,14 @@ namespace VisualCues.Cues
         }
 
         /// <summary>"ahead", "left", "behind right" and so on, for the log: where the sound is relative to where you look.</summary>
+        /// <summary>"behind-left" and so on, without the degrees, for a text notice.</summary>
+        public static string BearingWord(Vector3 target)
+        {
+            var b = Bearing(target);
+            var cut = b.IndexOf(" (", StringComparison.Ordinal);
+            return cut > 0 ? b.Substring(0, cut) : b;
+        }
+
         public static string Bearing(Vector3 target)
         {
             if (!GameRefs.HeadValid) return "direction unknown";

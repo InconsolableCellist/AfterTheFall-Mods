@@ -8,12 +8,13 @@ namespace VisualCues.Controls
     /// so the game's own single click keeps working; <c>call_press</c> switches to a single click
     /// or a hold.
     ///
-    /// What a stick click does in After the Fall: the movement stick's click is sprint (the
-    /// game's <c>ToggleSprint</c> mode toggles it, and StayPutVR's README notes the same), and
-    /// sliding hangs off sprinting. A double click there would start and stop a sprint, so the
-    /// default stick is the right one (the turning stick), whose click the game does not use
-    /// for anything we found. <c>call_stick = left</c> or <c>either</c> is there for left-handed
-    /// players who swapped the sticks.
+    /// What a stick click does in After the Fall: the movement stick's (left) click is sprint
+    /// (the game's <c>ToggleSprint</c> mode toggles it, and StayPutVR's README notes the same),
+    /// and sliding hangs off sprinting. 0.1.0 defaulted to the right stick for that reason; the
+    /// headset test on 2026-12-10 asked for the left one, so <c>call_thumbstick</c> defaults to
+    /// left. A double click there toggles sprint twice, which leaves ToggleSprint as it was;
+    /// with MuzzleSprint or AutoSprint it may start a short sprint. <c>right</c> and
+    /// <c>either</c> stay as options.
     ///
     /// StayPutVR arms and disarms with both sticks clicked in together, so a click that comes
     /// while the other stick is also held in is not counted here at all.
@@ -32,7 +33,7 @@ namespace VisualCues.Controls
             if (!OpenVrInput.Read(out var l, out var r)) return;
             if (!_readyLogged) { _readyLogged = true; CueLog.Line($"call gesture: stick {Settings.CallStick}, {Settings.CallPress} press"); }
 
-            var which = (Settings.CallStick ?? "right").Trim().ToLowerInvariant();
+            var which = (Settings.CallStick ?? "left").Trim().ToLowerInvariant();
             var mode = (Settings.CallPress ?? "double").Trim().ToLowerInvariant();
             if (which == "left" || which == "either") Edge("left", l, r, ref _lastL, ref _sinceL, ref _firedL, ref _prevClickL, mode);
             if (which == "right" || which == "either") Edge("right", r, l, ref _lastR, ref _sinceR, ref _firedR, ref _prevClickR, mode);

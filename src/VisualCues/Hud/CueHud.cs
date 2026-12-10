@@ -102,7 +102,6 @@ namespace VisualCues.Hud
         private static float _fontRetryAt = -100f;
 
         private static TextMeshPro _flash;
-        private static float _flashUntil = -1f;
 
         // ---- head -------------------------------------------------------------------------
 
@@ -160,18 +159,74 @@ namespace VisualCues.Hud
 
         public static void Submit(Cue cue) => Pending.Add(cue);
 
-        public static void Flash(string text, Color color, float seconds)
+        private sealed class FlashLine
+        {
+            public string Text;
+            public Color Color;
+            public float Until;
+            public bool Small;
+        }
+
+        /// <summary>
+        /// Text notices below the view's centre. Up to three show at once, newest at the bottom,
+        /// so a COMBAT notice and a special's arrival in the same second both stay readable.
+        /// The same text again only extends its line. <paramref name="small"/> draws the line at
+        /// about half size (the teammate-down notice).
+        /// </summary>
+        public static void Flash(string text, Color color, float seconds, bool small = false)
         {
             try
             {
                 EnsureRig();
                 if (_flash == null) return;
-                _flash.text = text;
-                _flash.color = color;
-                _flash.gameObject.SetActive(true);
-                _flashUntil = Time.unscaledTime + seconds;
+                var until = Time.unscaledTime + seconds;
+                var line = FlashLines.Find(l => l.Text == text);
+                if (line == null)
+                {
+                    line = new FlashLine { Text = text };
+                    FlashLines.Add(line);
+                    while (FlashLines.Count > 3) FlashLines.RemoveAt(0);
+                }
+                line.Color = color;
+                line.Small = small;
+                line.Until = Mathf.Max(line.Until, until);
+                _flashDirty = true;
             }
             catch (Exception e) { CueLog.Line($"[flash] {text} ({e.GetType().Name})"); }
+        }
+
+        private static readonly List<FlashLine> FlashLines = new List<FlashLine>();
+        private static bool _flashDirty;
+        private static readonly System.Text.StringBuilder FlashText = new System.Text.StringBuilder();
+
+        private static void DrawFlash(float now, float fontSize, float ringR, float D)
+        {
+            var before = FlashLines.Count;
+            FlashLines.RemoveAll(l => now >= l.Until);
+            if (FlashLines.Count != before) _flashDirty = true;
+            if (FlashLines.Count == 0) { if (_flash.gameObject.activeSelf) _flash.gameObject.SetActive(false); return; }
+            if (!_flash.gameObject.activeSelf) _flash.gameObject.SetActive(true);
+            // Rebuilt every frame while any line is fading; otherwise only when lines change.
+            var fading = false;
+            foreach (var l in FlashLines) if (l.Until - now < 0.3f) fading = true;
+            if (_flashDirty || fading)
+            {
+                _flashDirty = false;
+                FlashText.Clear();
+                for (var i = 0; i < FlashLines.Count; i++)
+                {
+                    var l = FlashLines[i];
+                    var c = l.Color; c.a *= Mathf.Clamp01((l.Until - now) / 0.3f);
+                    if (i > 0) FlashText.Append('\n');
+                    if (l.Small) FlashText.Append("<size=55%>");
+                    FlashText.Append("<color=#").Append(ColorUtility.ToHtmlStringRGBA(c)).Append('>').Append(l.Text).Append("</color>");
+                    if (l.Small) FlashText.Append("</size>");
+                }
+                _flash.text = FlashText.ToString();
+                _flash.color = Color.white;
+            }
+            _flash.fontSize = fontSize * 1.8f;
+            _flash.transform.localPosition = new Vector3(0f, -ringR * 0.55f, D);
         }
 
         /// <summary>Scene changed: forget the head, keep the rig (it lives in DontDestroyOnLoad).</summary>
@@ -303,16 +358,7 @@ namespace VisualCues.Hud
                 if (Markers.Count > 24) { SafeDestroy(m.Root); Markers.RemoveAt(i); }
             }
 
-            if (_flash != null)
-            {
-                if (now >= _flashUntil) { if (_flash.gameObject.activeSelf) _flash.gameObject.SetActive(false); }
-                else
-                {
-                    _flash.fontSize = fontSize * 1.8f;
-                    _flash.transform.localPosition = new Vector3(0f, -ringR * 0.55f, D);
-                    var c = _flash.color; c.a = Mathf.Clamp01((_flashUntil - now) / 0.3f); _flash.color = c;
-                }
-            }
+            if (_flash != null) DrawFlash(now, fontSize, ringR, D);
         }
 
         private static Marker Acquire(string key)
@@ -345,7 +391,7 @@ namespace VisualCues.Hud
             _flash = null;
             EnsureFont();
             _flash = MakeLabel(_rig.transform, "Flash", TextAlignmentOptions.Center);
-            if (_flash != null) _flash.gameObject.SetActive(false);
+            if (_flash != null) { _flash.richText = true; _flash.gameObject.SetActive(false); }
         }
 
         private static Marker Build()

@@ -19,14 +19,20 @@ namespace VisualCues.Cues
     ///    is; enemies placed idle in the level do not. The marker, labelled SWARM and the count,
     ///    follows the middle of that group as it moves in.
     ///  - <b>Big enemy.</b> A special or boss enemy (<c>EnemyIdModule.EnemyType</c> Special or
-    ///    Boss, or a Smasher, Jock or Brute by its skin's name) that appears within
-    ///    <c>big_enemy_range_meters</c>, or gives its <c>Announce</c> roar
-    ///    (<see cref="NoiseCue"/>'s voice hook), gets a pink marker with its name. The game marks
-    ///    a Smasher's or Jock's arrival only in the music (MusicAudioEventField's
+    ///    Boss, or any named form by its skin: Eater, Jock, Brute, Juggernaut_LMG the gunner,
+    ///    Juggernaut_Charge the charger, Loot_Goblin, ...) gets a text notice with its kind and
+    ///    direction ("EATER behind-left") wherever it is, and a pink marker with its name when
+    ///    it is within <c>big_enemy_range_meters</c>; so does its <c>Announce</c> roar
+    ///    (<see cref="NoiseCue"/>'s voice hook). The notice waits half a second after the enemy
+    ///    appears, so it reads where the enemy was placed, not where it was pooled. The game
+    ///    marks a special's arrival only in the music (MusicAudioEventField's
     ///    MUSIC_SPECIAL_SMASHER and _JOCK parameters).
     ///  - <b>Combat.</b> The game's music switches when a fight starts; that switch is
     ///    <c>EnemyThreatManager.ThreatPhase</c> going to <c>InActiveCombat</c>. VisualCues flashes
-    ///    COMBAT once at that moment.
+    ///    COMBAT for <c>combat_flash_seconds</c>, and OUT OF COMBAT once the phase has stayed
+    ///    out of combat for <c>combat_end_seconds</c>. In the headset test the phase flickered
+    ///    out and back within a second several times per fight, which 0.1.0 showed as a new
+    ///    COMBAT each time.
     ///
     /// Nothing is counted in the first 10 seconds after a scene loads, while the level fills.
     /// </summary>
@@ -58,8 +64,11 @@ namespace VisualCues.Cues
         private static readonly List<Spawn> Spawns = new List<Spawn>();
         private static readonly List<Swarm> Swarms = new List<Swarm>();
         private static readonly List<Big> Bigs = new List<Big>();
-        private static float _sceneAt, _nextEval, _nextPhase;
+        private static readonly List<Spawn> PendingBig = new List<Spawn>();
+        private static float _sceneAt, _nextEval, _nextPhase, _calmSince = -1f;
         private static ThreatPhase? _phase;
+        private static bool _inCombat;
+        private const float PlaceDelay = 0.5f;
         private static int _swarmIds;
         public static int SwarmsShown { get; private set; }
         public static int BigsShown { get; private set; }
@@ -74,7 +83,7 @@ namespace VisualCues.Cues
         {
             var now = Clock.Now;
             if (now - _sceneAt < Settle) return;
-            if (e.Special) ShowBig(e, "", "appeared");
+            if (e.Special) PendingBig.Add(new Spawn { Enemy = e, At = now, Pos = e.Head });
             Spawns.Add(new Spawn { Enemy = e, At = now, Pos = e.Head });
         }
 
@@ -92,7 +101,13 @@ namespace VisualCues.Cues
             var name = EnemyTracker.Label(e);
             if (name.Length == 0) name = extra.Length > 0 ? "ENEMY" : "";
             if (name.Length == 0) return;
-            if (dist > Settings.BigEnemyRangeMeters) { CueLog.Line($"big enemy {e.Key} {name} {what} {dist:0} m away: beyond big_enemy_range_meters, no marker"); return; }
+            var notice = extra.Length > 0 ? $"{name} {extra}" : name;
+            CueHud.Flash($"{notice} {NoiseCue.BearingWord(e.Head)}", CueHud.BossColor, 3f);
+            if (dist > Settings.BigEnemyRangeMeters)
+            {
+                CueLog.Headline($"Cue big enemy: {name} {what}, {dist:0} m, {NoiseCue.Bearing(e.Head)}; text notice only (beyond big_enemy_range_meters).");
+                return;
+            }
             var now = Clock.Now;
             var b = Bigs.Find(x => x.Enemy.Key == e.Key);
             if (b == null) { b = new Big { Enemy = e }; Bigs.Add(b); BigsShown++; }
@@ -105,8 +120,8 @@ namespace VisualCues.Cues
         public static void OnScene()
         {
             _sceneAt = Clock.Now;
-            Spawns.Clear(); Swarms.Clear(); Bigs.Clear();
-            _phase = null;
+            Spawns.Clear(); Swarms.Clear(); Bigs.Clear(); PendingBig.Clear();
+            _phase = null; _inCombat = false; _calmSince = -1f;
         }
 
         public static void Tick()
@@ -119,13 +134,20 @@ namespace VisualCues.Cues
                 if (p != _phase)
                 {
                     if (_phase != null && p != null) CueLog.Line($"threat phase {_phase} -> {p}");
-                    if (_phase != null && p == ThreatPhase.InActiveCombat && Settings.Enabled && Settings.CombatFlash && now - _sceneAt >= Settle)
-                    {
-                        CueLog.Headline("Cue combat: the fight started (the game's combat music).");
-                        CueHud.Flash("COMBAT", CueHud.NoiseColor, 1.5f);
-                    }
                     _phase = p;
                 }
+                Combat(now, p);
+            }
+
+            for (var i = PendingBig.Count - 1; i >= 0; i--)
+            {
+                var s = PendingBig[i];
+                if (now - s.At < PlaceDelay) continue;
+                PendingBig.RemoveAt(i);
+                if (!s.Enemy.Alive || EnemyTracker.Find(s.Enemy.Key) == null) continue;
+                var moved = Vector3.Distance(s.Pos, s.Enemy.Head);
+                if (moved > 5f) CueLog.Line($"big enemy {s.Enemy.Key} moved {moved:0} m in its first {PlaceDelay} s (placed after spawning)");
+                ShowBig(s.Enemy, "", "appeared");
             }
 
             if (now >= _nextEval)
@@ -138,6 +160,31 @@ namespace VisualCues.Cues
             Submit(now);
         }
 
+        /// <summary>COMBAT on entering the fight; OUT OF COMBAT after combat_end_seconds outside it.</summary>
+        private static void Combat(float now, ThreatPhase? p)
+        {
+            if (p == null) return;
+            var fighting = p == ThreatPhase.InActiveCombat;
+            var show = Settings.Enabled && Settings.CombatFlash && now - _sceneAt >= Settle;
+            if (fighting)
+            {
+                _calmSince = -1f;
+                if (_inCombat) return;
+                _inCombat = true;
+                if (now - _sceneAt < Settle) return; // already fighting as the scene loaded
+                CueLog.Headline("Cue combat: the fight started (the game's combat music).");
+                if (show) CueHud.Flash("COMBAT", CueHud.NoiseColor, Settings.CombatFlashSeconds);
+                return;
+            }
+            if (!_inCombat) return;
+            if (_calmSince < 0f) _calmSince = now;
+            if (now - _calmSince < Settings.CombatEndSeconds) return;
+            _inCombat = false;
+            _calmSince = -1f;
+            CueLog.Headline($"Cue combat: out of combat ({p} for {Settings.CombatEndSeconds:0} s).");
+            if (show) CueHud.Flash("OUT OF COMBAT", CueHud.SummonColor, Settings.CombatFlashSeconds);
+        }
+
         private static readonly List<Spawn> Pool = new List<Spawn>();
         private static readonly List<Spawn> Group = new List<Spawn>();
 
@@ -148,6 +195,7 @@ namespace VisualCues.Cues
             foreach (var s in Spawns)
             {
                 if (s.Used) continue;
+                if (s.Enemy.Alive) s.Pos = s.Enemy.Head; // where it is now, not where it spawned
                 if (Settings.SwarmAggroOnly && !s.Enemy.StartsAggro) continue;
                 if (Vector3.Distance(head, s.Pos) > Settings.SwarmRangeMeters) continue;
                 Pool.Add(s);
