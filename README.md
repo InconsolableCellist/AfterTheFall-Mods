@@ -8,7 +8,7 @@ Mods for **After the Fall**, the co-op VR zombie shooter by Vertigo Games, on St
 
 **StayPutVR** connects the game to the [StayPutVR](https://github.com/InconsolableCellist/StayPutVR) app. A zombie hit fires your shock device, a syringe heal vibrates it, and players who both allow it can bite each other.
 
-**VisualCues** shows on screen what a Deaf or hard-of-hearing player cannot hear: enemies making noise out of view, swarms, special enemies, drawers and doors others open, teammates going down, and a thumbstick call that points your friends to you. A port of the Dungeons of Eternity mod of the same name.
+**VisualCues** shows what a Deaf or hard-of-hearing player cannot hear, quietly, at the edge of the view: enemies making noise beside or behind you, swarms, special enemies, the start and end of a fight, and a thumbstick call that points your friends to you. A port of the Dungeons of Eternity mod of the same name.
 
 ## Quickstart
 
@@ -34,9 +34,9 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 | [CustomAvatars](src/CustomAvatars/README.md) | 0.9.3 | Only to see your avatar. Players without it see your normal body |
 | [LaserBeam](src/LaserBeam/README.md) | 0.2.0 | No |
 | [StayPutVR](src/StayPutVR/README.md) | 0.1.0 | Only for biting, which also needs CustomAvatars |
-| [VisualCues](src/VisualCues/README.md) | 0.2.0 | Only for the call, which also needs CustomAvatars |
+| [VisualCues](src/VisualCues/README.md) | 0.3.0 | Only for the call, which also needs CustomAvatars |
 
-Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. VisualCues has had one two-player headset run, on 0.1.0; 0.2.0 fixes what it found.
+Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. VisualCues has had two two-player headset runs; 0.3.0 is the quieter redesign the second one asked for.
 
 ## Your avatar
 

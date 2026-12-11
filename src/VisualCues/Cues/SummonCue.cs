@@ -58,7 +58,7 @@ namespace VisualCues.Cues
             if (ok) Sent++;
             CueLog.Headline(ok ? $"Call sent ({source} stick) from {Interop.Vec(head)} as \"{name}\" to {CueNet.PeerCount} VisualCues player(s)." : $"Call from {source} NOT sent: {why}");
 
-            if (Settings.CallSentFlash || !ok) CueHud.Flash(ok ? "Call sent" : "Nobody to call", ok ? CueHud.SummonColor : Color.gray, ok ? 1.2f : 2f);
+            if (Settings.CallSentFlash || !ok) CueHud.Flash(ok ? "Call sent" : "Nobody to call", ok ? CueHud.SummonColor : Color.gray, ok ? 1.2f : 2f, small: true);
             if (ok && Settings.CallHaptics && source != "key")
             {
                 try { Controls.OpenVrInput.Pulse(source, 0.15f, 160f, 0.8f); }
@@ -143,14 +143,24 @@ namespace VisualCues.Cues
                 {
                     Key = $"call:{e.Host}:{e.Fake}",
                     World = e.LastPos,
-                    Label = $"CALL {e.Name}",
+                    Label = ShortName(e.Name),
                     Color = CueHud.SummonColor,
                     Started = e.Started,
                     Until = e.Until,
                     Priority = 100,
-                    Subtle = true,
+                    ShowInView = Settings.CallInViewMarker,
                 });
             }
+        }
+
+        /// <summary>The caller's name as the arc's one word: the first word, at most 12 letters.</summary>
+        private static string ShortName(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) return "CALL";
+            var sp = name.IndexOf(' ');
+            if (sp > 0) name = name.Substring(0, sp);
+            return name.Length > 12 ? name.Substring(0, 12) : name;
         }
 
         private static bool ReachedCaller(Vector3 callerHead)

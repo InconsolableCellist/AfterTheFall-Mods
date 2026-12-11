@@ -33,7 +33,7 @@ namespace VisualCues
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
 
         public static MelonLogger.Instance Log { get; private set; }
         private static int _mainThread;
@@ -46,7 +46,7 @@ namespace VisualCues
             _mainThread = Thread.CurrentThread.ManagedThreadId;
             try
             {
-                CueLog.Headline($"VisualCues {Version}, a port of the Dungeons of Eternity mod: thumbstick double-click call (CustomAvatars channel {CueNet.Channel}), enemy noise, swarm, big-enemy, combat, drawer and door, teammate-downed and sound-rule markers. Logs in {ModPaths.LogDir}");
+                CueLog.Headline($"VisualCues {Version}, a port of the Dungeons of Eternity mod: thumbstick double-click call (CustomAvatars channel {CueNet.Channel}); edge-of-view arcs for enemy noise, swarms and specials outside your view; small COMBAT line. Logs in {ModPaths.LogDir}");
                 Guard.CheckAtStartup();
                 Settings.Poll(true);
 

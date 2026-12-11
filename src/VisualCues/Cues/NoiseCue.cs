@@ -18,22 +18,24 @@ namespace VisualCues.Cues
     ///    moans, taunts, the shout when it notices you (<c>Aggro</c>), the shout before an attack
     ///    (<c>AttackTelegraph</c>, <c>SpecialAttackPerform</c>), feeding, and <c>Announce</c>, the
     ///    roar a special enemy gives when it arrives. The voice object is matched to its enemy
-    ///    through <see cref="EnemyTracker"/>; the behaviour becomes the label (ALERT, ATTACK,
-    ///    ROAR).
+    ///    through <see cref="EnemyTracker"/>; the behaviour (ALERT, ATTACK, ROAR) goes to the
+    ///    log only.
     ///  - every positioned sound the game plays (<see cref="SoundHook"/>), put down to the
     ///    nearest enemy within <c>noise_attribute_radius</c> unless you are closer to it (your
     ///    own gun, footsteps, hands). That is the DoE mod's AudioManager.PlaySoundAt source; it
     ///    covers footsteps and attack sounds.
     ///
-    /// Distance and urgency: the label carries the distance, a marker closer than
-    /// <c>noise_urgent_meters</c> turns red and keeps pulsing, and an enemy whose distance shrank
-    /// by a metre or more in the last half second is labelled "closing".
-    ///
-    /// "Seen" is the DoE rule: inside <c>noise_facing_angle</c> of straight ahead, or inside
-    /// <c>noise_seen_angle</c> with a clear ray from the eyes. Turning to look dismisses the
-    /// marker; one that goes quiet fades after <c>noise_duration_seconds</c>; one up for
-    /// <c>noise_max_seconds</c> fades anyway and that enemy is left alone for
-    /// <c>noise_repeat_seconds</c>.
+    /// 0.3.0, for a player who can see fine and only cannot hear: nothing at all for an enemy in
+    /// view (<c>view_angle</c> left or right, <see cref="CueHud.InView"/>), whether you can see
+    /// it, it is behind a wall or on the ceiling. Enemies outside it are grouped by direction
+    /// (45-degree sectors, <see cref="ViewMath.Sector"/>) into one slim arc per direction, and
+    /// only the <c>noise_max_markers</c> (1 to 3) nearest directions show. The arc has no text:
+    /// orange, red when its nearest enemy is within <c>noise_urgent_meters</c>, and pulsing
+    /// while that enemy is close or closing in (its distance shrank by a metre in half a
+    /// second). Turning to look dismisses the arc; one that goes quiet fades after
+    /// <c>noise_duration_seconds</c>; one up for <c>noise_max_seconds</c> fades anyway and that
+    /// enemy is left alone for <c>noise_repeat_seconds</c>. 0.2.0 drew a circle and a label on
+    /// each enemy, up to eight, and the second headset session found that far too much.
     /// </summary>
     public static class NoiseCue
     {
@@ -52,7 +54,6 @@ namespace VisualCues.Cues
         private static readonly Dictionary<uint, float> Suppressed = new Dictionary<uint, float>();
         private static readonly List<Entry> Scratch = new List<Entry>();
         private static readonly List<uint> ScratchKeys = new List<uint>();
-        private static bool _losFailed;
         public static int Reports { get; private set; }
         public static int Shown { get; private set; }
         public static int Voices { get; private set; }
@@ -140,14 +141,10 @@ namespace VisualCues.Cues
             }
             Reports++;
 
-            if (!force)
+            if (!force && CueHud.InView(enemy.Head))
             {
-                var seen = IsSeen(enemy.Head, enemy);
-                if (seen && !Settings.NoiseIncludeVisible)
-                {
-                    if (e != null) Entries.Remove(key);
-                    return;
-                }
+                if (e != null) Entries.Remove(key);
+                return;
             }
 
             var big = enemy.Special;
@@ -191,35 +188,6 @@ namespace VisualCues.Cues
             return $"{where} ({a:0} deg)";
         }
 
-        /// <summary>Inside the view cone, and nothing solid between the eyes and the enemy's head.</summary>
-        public static bool IsSeen(Vector3 target, EnemyTracker.Enemy enemy)
-        {
-            var origin = GameRefs.HeadPosition;
-            var dir = target - origin;
-            var d = dir.magnitude;
-            if (d < 0.05f) return true;
-            var angle = Vector3.Angle(GameRefs.HeadForward, dir);
-            if (angle > Settings.NoiseSeenAngle) return false;
-            if (angle <= Settings.NoiseFacingAngle) return true;
-            if (_losFailed) return true;
-            try
-            {
-                var n = dir / d;
-                if (Physics.Raycast(origin + n * 0.2f, n, out RaycastHit hit, Mathf.Max(0.01f, d - 0.2f), Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                {
-                    // Something in the way, unless it is the enemy itself or right beside its head.
-                    return Vector3.Distance(hit.point, target) < 0.9f;
-                }
-                return true;
-            }
-            catch (Exception e)
-            {
-                _losFailed = true;
-                CueLog.Headline($"Line-of-sight test unavailable ({e.GetType().Name}: {e.Message}); the view cone alone decides what counts as seen.");
-                return true;
-            }
-        }
-
         // ---- per frame --------------------------------------------------------------------
 
         public static void Tick()
@@ -248,10 +216,10 @@ namespace VisualCues.Cues
                         e.LastDist = e.Dist;
                         e.LastDistAt = now;
                     }
-                    if (!Settings.NoiseIncludeVisible && now - e.LastSeenCheck > 0.15f)
+                    if (now - e.LastSeenCheck > 0.15f)
                     {
                         e.LastSeenCheck = now;
-                        if (IsSeen(e.Pos, e.Enemy)) { Scratch.Add(e); continue; }
+                        if (CueHud.InView(e.Pos)) { Scratch.Add(e); continue; }
                     }
                 }
             }
@@ -264,39 +232,66 @@ namespace VisualCues.Cues
             }
             if (Entries.Count == 0) return;
 
-            Scratch.Clear();
-            Scratch.AddRange(Entries.Values);
-            Scratch.Sort((a, b) => a.Dist.CompareTo(b.Dist));
-            var urgentAt = Settings.NoiseUrgentMeters;
-            for (var i = 0; i < Scratch.Count && i < Settings.NoiseMaxMarkers; i++)
+            // One arc per direction: the nearest enemy in each sector leads it.
+            Directions.Clear();
+            foreach (var e in Entries.Values)
             {
-                var e = Scratch[i];
-                var urgent = urgentAt > 0f && e.Dist <= urgentAt;
-                var name = EnemyTracker.Label(e.Enemy);
-                var label = name;
-                if (!string.IsNullOrEmpty(e.Label)) label = label.Length == 0 ? e.Label : $"{label} {e.Label}";
-                if (e.Closing) label = label.Length == 0 ? "closing" : $"{label} closing";
+                var b = CueHud.Bearing(GameRefs.HeadPosition, GameRefs.HeadFlatForward, e.Pos, out _);
+                var sector = ViewMath.Sector(b);
+                if (!Directions.TryGetValue(sector, out var d))
+                {
+                    d = new Direction { Sector = sector, Nearest = e, Started = e.Started, Until = e.Until };
+                    Directions[sector] = d;
+                }
+                if (e.Dist < d.Nearest.Dist) d.Nearest = e;
+                d.Started = Mathf.Min(d.Started, e.Started);
+                d.Until = Mathf.Max(d.Until, e.Until);
+                d.Closing |= e.Closing;
+            }
+            Ordered.Clear();
+            Ordered.AddRange(Directions.Values);
+            Ordered.Sort((a, b) => a.Nearest.Dist.CompareTo(b.Nearest.Dist));
+            var urgentAt = Settings.NoiseUrgentMeters;
+            for (var i = 0; i < Ordered.Count && i < Settings.NoiseMaxMarkers; i++)
+            {
+                var d = Ordered[i];
+                var close = urgentAt > 0f && d.Nearest.Dist <= urgentAt;
+                if (!_sectorShown.TryGetValue(d.Sector, out var shownUntil) || now >= shownUntil)
+                    CueLog.Line($"noise arc {ViewMath.SectorWord(d.Sector)}: nearest enemy {d.Nearest.Key} at {d.Nearest.Dist:0.0} m{(close ? ", close" : "")}{(d.Closing ? ", closing" : "")}");
+                _sectorShown[d.Sector] = d.Until;
                 CueHud.Submit(new CueHud.Cue
                 {
-                    Key = $"noise:{e.Key}",
-                    World = e.Pos,
-                    Label = label,
-                    Color = e.Big ? CueHud.BossColor : urgent ? CueHud.UrgentColor : CueHud.NoiseColor,
-                    Started = e.Started,
-                    Until = e.Until,
-                    Priority = e.Big ? 60 : urgent ? 55 : 50,
-                    Urgent = urgent,
+                    Key = $"noise:{d.Sector}",
+                    World = d.Nearest.Pos,
+                    Label = "",
+                    Color = close ? CueHud.UrgentColor : CueHud.NoiseColor,
+                    Started = d.Started,
+                    Until = d.Until,
+                    Priority = close ? 55 : 50,
+                    Urgent = close || d.Closing,
                 });
             }
         }
 
-        /// <summary>Ctrl+Shift+1: mark the nearest enemy whether or not it is seen, to check the HUD without a fight.</summary>
+        private sealed class Direction
+        {
+            public int Sector;
+            public Entry Nearest;
+            public float Started, Until;
+            public bool Closing;
+        }
+        private static readonly Dictionary<int, Direction> Directions = new Dictionary<int, Direction>();
+        private static readonly List<Direction> Ordered = new List<Direction>();
+        private static readonly Dictionary<int, float> _sectorShown = new Dictionary<int, float>();
+
+        /// <summary>Ctrl+Shift+1: mark the nearest enemy outside your view (in view nothing is drawn), to check the HUD without a fight.</summary>
         public static bool Test()
         {
             if (!GameRefs.HeadValid) return false;
             EnemyTracker.Enemy best = null; var bestD = float.MaxValue;
             foreach (var e in EnemyTracker.List)
             {
+                if (CueHud.InView(e.Head)) continue;
                 var d = Vector3.Distance(GameRefs.HeadPosition, e.Head);
                 if (d < bestD) { bestD = d; best = e; }
             }
@@ -311,6 +306,7 @@ namespace VisualCues.Cues
             if (Entries.Count > 0) CueLog.Line($"dropping {Entries.Count} noise marker(s): {why}");
             Entries.Clear();
             Suppressed.Clear();
+            _sectorShown.Clear();
         }
 
         public static string Describe() => $"enemy voices heard {Voices}, noise reports {Reports}, markers shown {Shown}, active {Entries.Count}";

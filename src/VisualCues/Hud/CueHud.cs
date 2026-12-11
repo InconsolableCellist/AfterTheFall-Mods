@@ -10,11 +10,16 @@ namespace VisualCues.Hud
 {
     /// <summary>
     /// The head-locked HUD: a plane <c>HudDistance</c> in front of the eyes that the cues are
-    /// drawn on. A cue whose target is inside the view is a thin circle around the target; a
-    /// cue outside the view is a short arc of the edge ring in the target's direction with a
-    /// small tip pointing outward, and a cue behind you is on the ring too, on whichever side
-    /// is the shorter turn (straight behind = bottom of the ring). Every marker carries an
-    /// optional name and the distance in metres, just inside the arc.
+    /// drawn on. Since 0.3.0 it only points at what is outside the view: a cue whose source is
+    /// within <c>view_angle</c> left or right (<see cref="ViewMath"/>) draws nothing, whether the
+    /// source is visible, behind a wall or on the ceiling; a cue outside it is a slim arc of
+    /// the edge ring on the side to turn to, with a small tip pointing outward (right side for
+    /// the right, bottom for straight behind, left side for the left). Only the call may draw a
+    /// faint thin circle on a caller in view (<c>call_in_view_marker</c>). Noise arcs carry no
+    /// text; swarm, special and call arcs carry one short word, small, just inside the arc.
+    /// Text notices (COMBAT, calls) sit low in the view, <c>hud_text_degrees</c> below centre.
+    /// The second headset session (2026-12-11) found 0.2.0's circles on every enemy in view and
+    /// its eye-level text far too much for a player who can see fine and only cannot hear.
     ///
     /// The rig is repositioned in LateUpdate to the camera pose, not parented to it, so it
     /// ignores any scale on the rig and never gets destroyed with a scene. The arc and the
@@ -38,17 +43,6 @@ namespace VisualCues.Hud
     /// </summary>
     public static class CueHud
     {
-        /// <summary>What an in-view cue draws around its target. Off-screen cues are always the edge-ring arc.</summary>
-        public enum CueShape
-        {
-            /// <summary>The thin circle (most cues).</summary>
-            Ring,
-            /// <summary>A tick (kept from the DoE puzzle cue; unused in AtF so far).</summary>
-            Check,
-            /// <summary>An X: a downed teammate.</summary>
-            Cross,
-        }
-
         public struct Cue
         {
             public string Key;
@@ -57,11 +51,9 @@ namespace VisualCues.Hud
             public Color Color;
             public float Started, Until;
             public int Priority;
-            /// <summary>Quieter: lower alpha, and the in-view circle is thin and faint. Used for the call, which can sit on screen for seconds.</summary>
-            public bool Subtle;
-            /// <summary>In-view shape; defaults to the ring.</summary>
-            public CueShape Shape;
-            /// <summary>Keeps pulsing for as long as it is up (a close enemy, a downed teammate).</summary>
+            /// <summary>Draw a faint thin circle on the source when it is in view (the call only). Every other cue draws nothing in view.</summary>
+            public bool ShowInView;
+            /// <summary>Keeps pulsing for as long as it is up (a close enemy).</summary>
             public bool Urgent;
         }
 
@@ -93,7 +85,7 @@ namespace VisualCues.Hud
         private static float _headCheckedAt = -100f;
         private static string _headSource = "";
 
-        private static Mesh _arcMesh, _circleMesh, _thinCircleMesh, _checkMesh, _crossMesh;
+        private static Mesh _arcMesh, _thinCircleMesh;
         private static float _meshScaleKey = -1f;
         private static Material _shapeTemplate;
         private static bool _onTop, _materialLogged;
@@ -150,9 +142,43 @@ namespace VisualCues.Hud
             {
                 Game.GameRefs.HeadPosition = head.position;
                 Game.GameRefs.HeadForward = head.forward;
+                Game.GameRefs.HeadFlatForward = FlatForward(head);
                 Game.GameRefs.HeadValid = true;
             }
             catch { Game.GameRefs.HeadValid = false; }
+        }
+
+        /// <summary>
+        /// Where the head faces, flat. Looking straight down the forward vector has no flat part,
+        /// but the head's up then points the way you face (and away from it looking straight up).
+        /// </summary>
+        private static Vector3 FlatForward(Transform head)
+        {
+            var f = head.forward; f.y = 0f;
+            if (f.sqrMagnitude < 0.04f)
+            {
+                var up = head.up;
+                f = head.forward.y < 0f ? up : -up;
+                f.y = 0f;
+            }
+            if (f.sqrMagnitude < 1e-6f) return Game.GameRefs.HeadFlatForward;
+            return f.normalized;
+        }
+
+        /// <summary>The left-right bearing of a point from the eyes (+ right) and its flat distance.</summary>
+        public static float Bearing(Vector3 eyes, Vector3 flatForward, Vector3 world, out float flatDistance)
+        {
+            var d = world - eyes;
+            flatDistance = new Vector2(d.x, d.z).magnitude;
+            return ViewMath.Bearing(flatForward.x, flatForward.z, d.x, d.z);
+        }
+
+        /// <summary>The source is in view (<c>view_angle</c>, left-right only): nothing is drawn for it.</summary>
+        public static bool InView(Vector3 world)
+        {
+            if (!Game.GameRefs.HeadValid) return true;
+            var b = Bearing(Game.GameRefs.HeadPosition, Game.GameRefs.HeadFlatForward, world, out var flat);
+            return ViewMath.InView(b, flat, Settings.ViewAngle);
         }
 
         // ---- API --------------------------------------------------------------------------
@@ -168,10 +194,9 @@ namespace VisualCues.Hud
         }
 
         /// <summary>
-        /// Text notices below the view's centre. Up to three show at once, newest at the bottom,
-        /// so a COMBAT notice and a special's arrival in the same second both stay readable.
-        /// The same text again only extends its line. <paramref name="small"/> draws the line at
-        /// about half size (the teammate-down notice).
+        /// Text notices low in the view (<c>hud_text_degrees</c> below centre), small. Up to two
+        /// show at once, newest at the bottom. The same text again only extends its line.
+        /// <paramref name="small"/> draws the line smaller still (the teammate-down notice).
         /// </summary>
         public static void Flash(string text, Color color, float seconds, bool small = false)
         {
@@ -179,13 +204,13 @@ namespace VisualCues.Hud
             {
                 EnsureRig();
                 if (_flash == null) return;
-                var until = Time.unscaledTime + seconds;
+                var until = Clock.Now + seconds;
                 var line = FlashLines.Find(l => l.Text == text);
                 if (line == null)
                 {
                     line = new FlashLine { Text = text };
                     FlashLines.Add(line);
-                    while (FlashLines.Count > 3) FlashLines.RemoveAt(0);
+                    while (FlashLines.Count > 2) FlashLines.RemoveAt(0);
                 }
                 line.Color = color;
                 line.Small = small;
@@ -199,7 +224,7 @@ namespace VisualCues.Hud
         private static bool _flashDirty;
         private static readonly System.Text.StringBuilder FlashText = new System.Text.StringBuilder();
 
-        private static void DrawFlash(float now, float fontSize, float ringR, float D)
+        private static void DrawFlash(float now, float fontSize, float opacity, float D)
         {
             var before = FlashLines.Count;
             FlashLines.RemoveAll(l => now >= l.Until);
@@ -216,17 +241,19 @@ namespace VisualCues.Hud
                 for (var i = 0; i < FlashLines.Count; i++)
                 {
                     var l = FlashLines[i];
-                    var c = l.Color; c.a *= Mathf.Clamp01((l.Until - now) / 0.3f);
+                    var c = l.Color; c.a = Mathf.Clamp01(opacity + 0.15f) * Mathf.Clamp01((l.Until - now) / 0.3f);
                     if (i > 0) FlashText.Append('\n');
-                    if (l.Small) FlashText.Append("<size=55%>");
+                    if (l.Small) FlashText.Append("<size=75%>");
                     FlashText.Append("<color=#").Append(ColorUtility.ToHtmlStringRGBA(c)).Append('>').Append(l.Text).Append("</color>");
                     if (l.Small) FlashText.Append("</size>");
                 }
                 _flash.text = FlashText.ToString();
                 _flash.color = Color.white;
             }
-            _flash.fontSize = fontSize * 1.8f;
-            _flash.transform.localPosition = new Vector3(0f, -ringR * 0.55f, D);
+            _flash.fontSize = fontSize;
+            // Low in the view; the block grows upward from there, so a second line never drops lower.
+            var y = -D * Mathf.Tan(Mathf.Clamp(Settings.HudTextDegrees, 0f, 45f) * Mathf.Deg2Rad);
+            _flash.transform.localPosition = new Vector3(0f, y + (FlashLines.Count - 1) * fontSize * 0.06f, D);
         }
 
         /// <summary>Scene changed: forget the head, keep the rig (it lives in DontDestroyOnLoad).</summary>
@@ -260,88 +287,80 @@ namespace VisualCues.Hud
             _rig.transform.rotation = head.rotation;
 
             var D = Mathf.Clamp(Settings.HudDistance, 0.4f, 5f);
-            var scale = Mathf.Clamp(Settings.HudScale, 0.3f, 4f);
+            var size = Mathf.Clamp(Settings.HudSize, 0.3f, 3f);
+            var opacity = Mathf.Clamp(Settings.HudOpacity, 0.15f, 1f);
             var ringR = D * Mathf.Tan(Mathf.Clamp(Settings.HudRingDegrees, 8f, 45f) * Mathf.Deg2Rad);
-            var circleR = 0.045f * D * scale;
-            var fontSize = 0.22f * D * scale;
-            var now = Time.unscaledTime;
-            EnsureShapeAssets(scale);
+            var circleR = 0.03f * D * size;
+            // 0.2.0 drew labels at 0.22 and notices at 0.40 (times D); about half that now.
+            var labelSize = 0.11f * D * size;
+            var noticeSize = 0.14f * D * size;
+            var now = Clock.Now; // the clock the cues stamp Started and Until with
+            var eyes = head.position;
+            var flatFwd = FlatForward(head);
+            var viewAngle = Settings.ViewAngle;
+            EnsureShapeAssets(size);
 
             foreach (var m in Markers) m.Used = false;
             Pending.Sort((a, b) => b.Priority.CompareTo(a.Priority));
 
             foreach (var cue in Pending)
             {
+                var bearing = Bearing(eyes, flatFwd, cue.World, out var flat);
+                var inView = ViewMath.InView(bearing, flat, viewAngle);
+                var local = _rig.transform.InverseTransformPoint(cue.World);
+                Vector2 proj = Vector2.zero;
+                var onTarget = false;
+                if (inView)
+                {
+                    // Nothing in view, except a faint circle on a caller that is inside the ring.
+                    if (!cue.ShowInView || local.z <= 0.05f) continue;
+                    proj = new Vector2(local.x / local.z * D, local.y / local.z * D);
+                    if (proj.magnitude > ringR) continue;
+                    onTarget = true;
+                }
                 var m = Acquire(cue.Key);
                 if (m == null) continue;
                 m.Used = true;
 
-                var local = _rig.transform.InverseTransformPoint(cue.World);
-                var dist = local.magnitude;
-                var inFront = local.z > 0.05f;
-                var behind = !inFront;
-                var onTarget = false;
-                Vector2 dir = Vector2.down, proj = Vector2.zero;
-                if (inFront)
-                {
-                    proj = new Vector2(local.x / local.z * D, local.y / local.z * D);
-                    if (proj.magnitude <= ringR) onTarget = true;
-                    else dir = proj.normalized;
-                }
-                else
-                {
-                    dir = new Vector2(local.x, local.y);
-                    if (dir.sqrMagnitude < 1e-4f) dir = Vector2.down;
-                    dir.Normalize();
-                }
-
-                // Pulse briefly, sit quietly, fade over the last 0.6 s.
+                // Pulse briefly, sit quietly, fade over the last 0.6 s; urgent ones keep pulsing.
                 var age = now - cue.Started;
                 var left = cue.Until - now;
-                var alpha = cue.Subtle ? 0.5f : 0.72f;
-                if (age < 0.6f) alpha = 0.45f + 0.5f * Mathf.Abs(Mathf.Sin(age * 10f));
-                else if (cue.Urgent) alpha = 0.6f + 0.35f * Mathf.Abs(Mathf.Sin(age * 6f));
-                if (behind) alpha = Mathf.Min(1f, alpha + 0.12f);
-                if (onTarget && cue.Subtle) alpha *= 0.6f;
+                var alpha = opacity;
+                if (age < 0.6f) alpha = opacity * (0.7f + 0.6f * Mathf.Abs(Mathf.Sin(age * 10f)));
+                else if (cue.Urgent) alpha = opacity * (0.85f + 0.5f * Mathf.Abs(Mathf.Sin(age * 6f)));
+                if (onTarget) alpha *= 0.6f;
                 if (left < 0.6f) alpha *= Mathf.Clamp01(left / 0.6f);
-                var c = cue.Color; c.a = alpha;
+                var c = cue.Color; c.a = Mathf.Clamp01(alpha);
 
                 m.Root.transform.localPosition = new Vector3(0f, 0f, D);
                 m.Root.transform.localRotation = Quaternion.identity;
-                Vector3 labelPos;
+                Vector3 labelPos = Vector3.zero;
                 if (onTarget)
                 {
-                    // A thin circle around the target (or a tick / an X for a puzzle slot), label under it.
-                    var circle = cue.Subtle && _thinCircleMesh != null ? _thinCircleMesh : _circleMesh;
-                    var shapeR = circleR;
-                    if (cue.Shape == CueShape.Check && _checkMesh != null) { circle = _checkMesh; shapeR = circleR * 1.3f; }
-                    else if (cue.Shape == CueShape.Cross && _crossMesh != null) { circle = _crossMesh; shapeR = circleR * 1.3f; }
-                    if (m.ShapeFilter != null && circle != null && m.ShapeFilter.sharedMesh != circle) m.ShapeFilter.sharedMesh = circle;
+                    if (m.ShapeFilter != null && _thinCircleMesh != null && m.ShapeFilter.sharedMesh != _thinCircleMesh) m.ShapeFilter.sharedMesh = _thinCircleMesh;
                     m.Shape.localPosition = new Vector3(proj.x, proj.y, 0f);
                     m.Shape.localRotation = Quaternion.identity;
-                    m.Shape.localScale = new Vector3(shapeR, shapeR, 1f);
-                    labelPos = new Vector3(proj.x, proj.y - shapeR - fontSize * 0.09f, 0f);
+                    m.Shape.localScale = new Vector3(circleR, circleR, 1f);
                 }
                 else
                 {
-                    // An arc of the edge ring centred on the direction, tip outward; label just inside it.
+                    // A slim arc of the edge ring on the side to turn to, tip outward; the word just inside it.
+                    ViewMath.RingDirection(bearing, out var dx, out var dy);
                     if (m.ShapeFilter != null && _arcMesh != null && m.ShapeFilter.sharedMesh != _arcMesh) m.ShapeFilter.sharedMesh = _arcMesh;
-                    var deg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f;
+                    var deg = Mathf.Atan2(dy, dx) * Mathf.Rad2Deg - 90f;
                     m.Shape.localPosition = Vector3.zero;
                     m.Shape.localRotation = Quaternion.Euler(0f, 0f, deg);
                     m.Shape.localScale = new Vector3(ringR, ringR, 1f);
-                    var inset = ringR - fontSize * 0.14f - 0.02f * D * scale;
-                    labelPos = new Vector3(dir.x * inset, dir.y * inset, 0f);
+                    var inset = ringR - labelSize * 0.12f - 0.015f * D * size;
+                    labelPos = new Vector3(dx * inset, dy * inset, 0f);
                 }
                 if (m.ShapeMaterial != null) m.ShapeMaterial.color = c;
 
                 if (m.Label != null)
                 {
-                    var text = cue.Label ?? "";
-                    if (Settings.HudShowDistance) text = text.Length == 0 ? $"{dist:0} m" : $"{text}  {dist:0} m";
-                    if (behind) text = text.Length == 0 ? "behind" : $"{text}  (behind)";
+                    var text = onTarget ? "" : cue.Label ?? "";
                     if (text != m.LastText) { m.Label.text = text; m.LastText = text; }
-                    m.Label.fontSize = fontSize;
+                    m.Label.fontSize = labelSize;
                     m.Label.color = c;
                     m.Label.transform.localPosition = labelPos;
                     m.Label.gameObject.SetActive(text.Length > 0);
@@ -358,7 +377,7 @@ namespace VisualCues.Hud
                 if (Markers.Count > 24) { SafeDestroy(m.Root); Markers.RemoveAt(i); }
             }
 
-            if (_flash != null) DrawFlash(now, fontSize, ringR, D);
+            if (_flash != null) DrawFlash(now, noticeSize, opacity, D);
         }
 
         private static Marker Acquire(string key)
@@ -398,7 +417,7 @@ namespace VisualCues.Hud
         {
             try
             {
-                EnsureShapeAssets(Mathf.Clamp(Settings.HudScale, 0.3f, 4f));
+                EnsureShapeAssets(Mathf.Clamp(Settings.HudSize, 0.3f, 3f));
                 EnsureFont();
                 var root = new GameObject("Cue");
                 root.transform.SetParent(_rig.transform, false);
@@ -432,32 +451,21 @@ namespace VisualCues.Hud
 
         /// <summary>
         /// The two shapes, at unit radius so the marker's scale sets the radius. The band width
-        /// and the tip are relative to that radius and multiplied by <c>HudScale</c>; both
-        /// meshes are rebuilt when the scale changes. Double-sided so nothing ever culls away.
+        /// and the tip are relative to that radius and multiplied by <c>hud_size</c>; both
+        /// meshes are rebuilt when the size changes. Double-sided so nothing ever culls away.
         /// </summary>
         private static void EnsureShapeAssets(float scale)
         {
-            if (_arcMesh == null || _circleMesh == null || _thinCircleMesh == null || _checkMesh == null || _crossMesh == null || Mathf.Abs(scale - _meshScaleKey) > 0.001f)
+            if (_arcMesh == null || _thinCircleMesh == null || Mathf.Abs(scale - _meshScaleKey) > 0.001f)
             {
                 _meshScaleKey = scale;
-                // Edge-ring arc: ±16° of band, 2.5 % of the radius wide, with a small outward tip.
-                var arc = BuildArc(16f, 0.025f * scale, tipHeight: 0.07f * scale, tipHalfWidth: 0.035f * scale);
-                // In-view circle: full ring, a bit heavier in relative terms because it is much smaller.
-                var circle = BuildArc(180f, 0.10f * Mathf.Sqrt(scale), tipHeight: 0f, tipHalfWidth: 0f);
+                // Edge-ring arc: ±10° of band, 1.8 % of the radius wide, with a small outward tip
+                // (0.2.0: ±16°, 2.5 %).
+                var arc = BuildArc(10f, 0.018f * scale, tipHeight: 0.04f * scale, tipHalfWidth: 0.022f * scale);
                 if (_arcMesh != null) SwapMesh(_arcMesh, arc); else _arcMesh = arc;
-                if (_circleMesh != null) SwapMesh(_circleMesh, circle); else _circleMesh = circle;
-                var thin = BuildArc(180f, 0.04f * Mathf.Sqrt(scale), tipHeight: 0f, tipHalfWidth: 0f);
+                // The faint circle on a caller in view.
+                var thin = BuildArc(180f, 0.06f * Mathf.Sqrt(scale), tipHeight: 0f, tipHalfWidth: 0f);
                 if (_thinCircleMesh != null) SwapMesh(_thinCircleMesh, thin); else _thinCircleMesh = thin;
-                // Puzzle slot shapes, so right and wrong differ in shape and not only in colour.
-                var stroke = 0.16f * Mathf.Sqrt(scale);
-                var check = BuildStrokes(stroke, "VisualCues_Check",
-                    new Vector2(-0.75f, 0.05f), new Vector2(-0.25f, -0.55f),
-                    new Vector2(-0.25f, -0.55f), new Vector2(0.8f, 0.7f));
-                var cross = BuildStrokes(stroke, "VisualCues_Cross",
-                    new Vector2(-0.65f, -0.65f), new Vector2(0.65f, 0.65f),
-                    new Vector2(-0.65f, 0.65f), new Vector2(0.65f, -0.65f));
-                if (_checkMesh != null) SwapMesh(_checkMesh, check); else _checkMesh = check;
-                if (_crossMesh != null) SwapMesh(_crossMesh, cross); else _crossMesh = cross;
             }
             if (_shapeTemplate == null)
             {
@@ -534,40 +542,6 @@ namespace VisualCues.Hud
                 tris.AddRange(new[] { b, b + 1, b + 2, b, b + 2, b + 1 });
             }
             var mesh = new Mesh { name = tipHeight > 0f ? "VisualCues_Arc" : "VisualCues_Circle" };
-            mesh.vertices = (Il2CppStructArray<Vector3>)verts.ToArray();
-            mesh.uv = (Il2CppStructArray<Vector2>)uvs.ToArray();
-            mesh.triangles = (Il2CppStructArray<int>)tris.ToArray();
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        /// <summary>
-        /// Straight strokes at unit size, <paramref name="width"/> thick: the points are taken
-        /// in pairs, one stroke per pair, each extended by half its width at both ends so the
-        /// joints close. Both windings are emitted.
-        /// </summary>
-        private static Mesh BuildStrokes(float width, string name, params Vector2[] points)
-        {
-            var verts = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-            var h = width * 0.5f;
-            for (var i = 0; i + 1 < points.Length; i += 2)
-            {
-                var d = points[i + 1] - points[i];
-                if (d.sqrMagnitude < 1e-6f) continue;
-                d.Normalize();
-                var n = new Vector2(-d.y, d.x) * h;
-                var a = points[i] - d * h;
-                var b = points[i + 1] + d * h;
-                var v = verts.Count;
-                verts.Add(new Vector3(a.x - n.x, a.y - n.y, 0f)); uvs.Add(new Vector2(0f, 0f));
-                verts.Add(new Vector3(a.x + n.x, a.y + n.y, 0f)); uvs.Add(new Vector2(0f, 1f));
-                verts.Add(new Vector3(b.x + n.x, b.y + n.y, 0f)); uvs.Add(new Vector2(1f, 1f));
-                verts.Add(new Vector3(b.x - n.x, b.y - n.y, 0f)); uvs.Add(new Vector2(1f, 0f));
-                Quad(tris, v, v + 1, v + 2, v + 3);
-            }
-            var mesh = new Mesh { name = name };
             mesh.vertices = (Il2CppStructArray<Vector3>)verts.ToArray();
             mesh.uv = (Il2CppStructArray<Vector2>)uvs.ToArray();
             mesh.triangles = (Il2CppStructArray<int>)tris.ToArray();

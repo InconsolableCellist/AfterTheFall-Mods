@@ -50,6 +50,8 @@ namespace VisualCues.Game
         /// <summary>The eyes this frame (camera, set by <see cref="Hud.CueHud"/>); also read from the hooks, so a plain field.</summary>
         public static Vector3 HeadPosition;
         public static Vector3 HeadForward = Vector3.forward;
+        /// <summary>Where you face, flat (y = 0, unit length); stays sensible looking straight up or down. Left-right "in view" is measured from it.</summary>
+        public static Vector3 HeadFlatForward = Vector3.forward;
         public static bool HeadValid;
 
         public static void Tick()

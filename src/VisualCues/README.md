@@ -1,36 +1,39 @@
-# VisualCues 0.2.0
+# VisualCues 0.3.0
 
-A mod for **After the Fall** that shows on screen what a Deaf or hard-of-hearing player would otherwise have to hear. It is a port of the **VisualCues mod for Dungeons of Eternity** (same author): the markers around your view, the noise cue and the networked call come from that mod, and the After the Fall cues below are new.
+A mod for **After the Fall** that shows what a Deaf or hard-of-hearing player would otherwise have to hear. It is built for a player who can see fine: it stays out of the way, at the edge of the view, and draws nothing on what you are already looking at. It is a port of the **VisualCues mod for Dungeons of Eternity** (same author): the call and the noise cue come from that mod, and the After the Fall cues below are new.
 
-- **Calls.** Double-click a thumbstick and every other VisualCues player in your session gets a marker pointing at you, with your name and distance, and *<name> calls you* flashes, however near they are.
-- **Enemy noise.** An enemy you cannot see that moans, shouts, attacks or walks nearby gets a short marker in its direction with its distance. It turns red and keeps pulsing when the enemy is close, and says *closing* when it is coming at you. Turn to face it and the marker goes away.
-- **Swarms.** When a horde arrives from one side (several enemies appearing in one direction within a few seconds), a **SWARM** marker with the count points at it and follows it in.
-- **Special enemies.** When an Eater, Jock, Brute, Gunner, Charger, Loot Goblin or other special appears or roars, a pink notice names it and says where it is (*EATER behind-left*). Within 80 metres it also gets a pink marker with its name.
-- **Combat.** **COMBAT** shows for 4 seconds when a fight starts, the moment the game's music changes, and **OUT OF COMBAT** once the fight has been over for 4 seconds.
-- **Drawers, lockers and doors.** When someone else opens one, a yellow marker labelled DRAWER, LOCKER, DOOR and so on points to it.
-- **Teammate down.** When a teammate (or AI companion) goes down, a small line says *<name> is down*. It gives no direction, and it is skipped when the game's own killfeed already shows them.
-- **Sound rules.** Any other game sound whose name contains a word you choose (alarm, siren, scream ...) can get its own marker.
+- **Enemy noise.** An enemy that moans, shouts, attacks or walks nearby **beside or behind you** gets a slim orange arc at the edge of your view, on the side to turn to. Close enemies make it red, and it pulses while an enemy is close or closing in. No text. Noises from one direction share one arc, and at most two arcs show (`noise_max_markers`, up to 3). Turn to look and it goes away.
+- **Swarms.** When a horde arrives from one side, a pink arc with the word **SWARM** points at it. One per wave.
+- **Special enemies.** When an Eater, Jock, Brute, Gunner, Charger, Loot Goblin or other special appears or roars outside your view, a pink arc with its kind (*EATER*) points at it. Only the nearest one shows.
+- **Combat.** A small **COMBAT** line low in your view for 2 seconds when a fight starts (the moment the game's music changes), and **OUT OF COMBAT** once the fight has been over for 8 seconds.
+- **Calls.** Double-click a thumbstick and every other VisualCues player in your session gets a cyan arc pointing at you with your name, and *<name> calls you*.
+
+Off by default, each one setting away: drawers, lockers and doors others open (`handles`), a teammate going down (`teammate_downed`), sound rules for alarms and the like (`sound_rules`), and a text line naming each special (`big_enemy_notice`).
 
 Everything except the call works in any session, whoever else is in it, and needs nobody else to have the mod. The mod never changes the game, your profile or your progress.
 
-## How the markers look
+## How it looks
 
-The markers float about a metre in front of your eyes. A marker whose source is in view is a thin circle around it. One that is out of view is a short arc on a ring around the middle of your view, on the side of the shorter turn, with a small tip pointing the way to turn; a source behind you says *behind*. Markers pulse when they appear and fade out at the end.
+Nothing is ever drawn on something in view. "In view" means within `view_angle` (60 degrees) left or right of where you face; up and down do not count, so an enemy on the ceiling ahead of you, or behind a wall in front of you, gets nothing. Anything outside that gets a short, slim arc on a ring around the middle of your view: right of you on the right side of the ring, behind you at the bottom, left of you on the left, with a small tip pointing the way to turn. Arcs pulse once when they appear and fade out at the end.
 
 | Colour | Cue |
 |---|---|
-| Cyan | A call |
-| Orange, red when close | Enemy noise |
-| Pink | Big enemy, swarm (pink-red, keeps pulsing) |
-| Yellow | Drawer, locker, door |
-| Small white text | Teammate down |
-| Violet | A sound rule |
+| Orange, red when close | Enemy noise (no text) |
+| Pink | Swarm (*SWARM*), special enemy (*EATER*, *JOCK* ...) |
+| Cyan | A call (the caller's name) |
+| Small text, low in the view | COMBAT, OUT OF COMBAT, *<name> calls you* |
+
+The only marker ever drawn on something you are looking at is a faint thin circle on a caller (`call_in_view_marker = off` removes it too).
 
 The game has its own close-enemy marker: with the game's *enemy attack telegraph* option on, an enemy that is after you shows a marker when it starts an attack. Keep it on; VisualCues adds to it.
 
+### Deaf preset
+
+0.3.0's defaults are the deaf preset: noise, swarm and special arcs, the small combat line and calls, nothing else. To make it quieter still, set `noise_max_markers = 1`, `hud_opacity = 0.35` or `combat_flash = off`; to see more of the sides, lower `view_angle` (45) so enemies just beside you also get an arc. A hearing player who only wants to send calls sets `call_show_incoming = off`, `noise = off`, `swarm = off`, `big_enemy = off` and `combat_flash = off`.
+
 ## The call
 
-**Double-click the left thumbstick.** The hand buzzes and *Call sent* flashes. Every other player in the session with VisualCues sees *<name> calls you* and a cyan marker labelled *CALL* and your name, for 8 seconds, however near or far you are. Calling again restarts it.
+**Double-click the left thumbstick.** The hand buzzes and *Call sent* flashes. Every other player in the session with VisualCues sees *<name> calls you* and a cyan arc with your name, for 8 seconds, however near or far you are (looking at you, a faint thin circle instead). Calling again restarts it.
 
 - The left stick's click is also the game's sprint, so the double click toggles sprint twice. With toggle sprint you end up as you were; with other sprint modes you may get a short sprint. Set `call_thumbstick = right` (or `either`) to use the right stick instead.
 - To have the marker go away when you reach the caller, set `call_clear_meters` (for example `6`).
@@ -44,7 +47,7 @@ The game has its own close-enemy marker: with the game's *enemy attack telegraph
 1. Install **MelonLoader 0.7.3** into the game folder, start the game once and quit (see the [main README](../../README.md)).
 2. Copy `VisualCues.dll` into `<After the Fall>\Mods\`.
 3. For calls, also install **CustomAvatars 0.9.1 or newer**. Everything else works without it.
-4. Start the game. The console shows `VisualCues 0.2.0, a port of the Dungeons of Eternity mod ...` and `Patches: 4 installed, 0 refused, 0 failed.` (0.1.0 showed `0 installed, 4 refused`; that was its bug.)
+4. Start the game. The console shows `VisualCues 0.3.0, a port of the Dungeons of Eternity mod ...` and `Patches: 4 installed, 0 refused, 0 failed.` (0.1.0 showed `0 installed, 4 refused`; that was its bug.)
 
 To remove it, delete `Mods\VisualCues.dll`.
 
@@ -55,28 +58,38 @@ To remove it, delete `Mods\VisualCues.dll`.
 | Setting | Default | What it does |
 |---|---|---|
 | `enabled` | `on` | Everything on or off. |
+| `view_angle` | `60` | Degrees left or right of where you face that count as in view. Nothing is drawn for anything inside it. |
+| `noise` | `on` | Arcs for enemy noise outside your view. |
+| `noise_max_markers` | `2` | Most noise arcs at once, 1 to 3. One arc per direction. |
+| `noise_range_meters` | `20` | Enemies farther away get no arc. |
+| `noise_urgent_meters` | `6` | Closer than this the arc turns red and pulses. |
+| `swarm` | `on` | The SWARM arc. `swarm_min_count` (6) enemies from one direction within `swarm_window_seconds` (6) is a swarm; none again for `swarm_cooldown_seconds` (20). |
+| `big_enemy` | `on` | The special-enemy arc, within `big_enemy_range_meters` (80). |
+| `big_enemy_notice` | `off` | Also a small text line naming each special. |
+| `combat_flash` | `on` | The small COMBAT / OUT OF COMBAT line. |
+| `combat_flash_seconds` | `2` | How long it stays. |
+| `combat_end_seconds` | `8` | How long the fight must be over before OUT OF COMBAT. |
 | `call_thumbstick` | `left` | `left`, `right` or `either`. |
 | `call_press` | `double` | `double`, `single`, or `hold` (`call_hold_seconds`). |
 | `call_show_incoming` | `on` | Show other players' calls. |
-| `call_clear_meters` | `0` | Above 0, the caller's marker goes away this close, facing them. 0 keeps it for the whole duration. |
-| `call_duration_seconds` | `8` | How long the caller's marker stays. |
-| `noise_range_meters` | `20` | Enemies farther away get no noise marker. |
-| `noise_urgent_meters` | `6` | Closer than this, the noise marker turns red and keeps pulsing. |
-| `swarm_min_count` | `5` | This many enemies from one direction within `swarm_window_seconds` (6) is a swarm. |
-| `big_enemy` | `on` | Special and boss enemies. |
-| `big_enemy_range_meters` | `80` | Specials within this also get a marker; every special gets the text notice. |
-| `combat_flash_seconds` | `4` | How long COMBAT and OUT OF COMBAT stay. |
-| `combat_end_seconds` | `4` | How long the fight must be over before OUT OF COMBAT. |
-| `handles` | `on` | Drawers, lockers and doors others open. |
-| `teammate_downed` | `on` | The *<name> is down* notice. |
-| `sound_rule_words` | `alarm=ALARM, siren=ALARM, ...` | `word=LABEL` pairs matched against the game's sound names. |
-| `hud_scale` | `1` | Bigger or smaller markers and text. |
-| `hud_distance` | `1.2` | How far in front of your eyes the markers float, in metres. |
-| `log_sounds` | `on` | Log the game's sounds for tuning. Turn off once tuned. |
+| `call_in_view_marker` | `on` | A faint circle on a caller you are looking at. |
+| `call_clear_meters` | `0` | Above 0, the caller's arc goes away this close, facing them. |
+| `call_duration_seconds` | `8` | How long the caller's arc stays. |
+| `handles` | `off` | Arcs toward drawers, lockers and doors others open. |
+| `teammate_downed` | `off` | A small *<name> is down* line. |
+| `sound_rules` | `off` | Arcs for game sounds matching `sound_rule_words`. |
+| `hud_size` | `1` | Size of arcs and text; 1 is about half what 0.2.0 drew. |
+| `hud_opacity` | `0.5` | How solid arcs and text are, 0.15 to 1. |
+| `hud_text_degrees` | `28` | How far below straight ahead the text lines sit. |
+| `hud_ring_degrees` | `24` | Radius of the ring the arcs sit on. |
+| `hud_distance` | `1.2` | How far in front of your eyes the HUD floats, in metres. |
+| `log_sounds` | `off` | Log the game's sounds for tuning. |
+
+**Upgrading from 0.2.0.** The first start of 0.3.0 updates your settings.txt once and keeps the old one as `settings.txt.bak-0.2`. Your own values and comments stay. Keys 0.3.0 no longer reads are commented out with the reason: `noise_seen_angle` and `noise_facing_angle` became `view_angle` (a value you changed is carried over, the larger of the two), `hud_scale` became `hud_size` (not carried over, because the new size 1 is already about half the old one), and `noise_include_visible` and `hud_show_distance` are gone. A setting still at its 0.2.0 default takes the quieter 0.3.0 default: `noise_max_markers` 8 to 2, `combat_flash_seconds` 4 to 2, `combat_end_seconds` 4 to 8, `swarm_min_count` 5 to 6, `big_enemy_duration_seconds` 6 to 4, and `handles`, `teammate_downed`, `sound_rules` and `log_sounds` off. New keys are added with their defaults. Unknown keys are logged and otherwise ignored.
 
 ## Keys
 
-With the game window in front: **Ctrl+Shift+1** test cue (marks the nearest enemy, or puts a TEST marker 15 m to your right), **Ctrl+Shift+2** send a call, **Ctrl+Shift+3** fake an incoming call 8 m behind you, **Ctrl+Shift+4** write every sound event the game has to `UserData\VisualCues\fmod-events.txt`. The function keys are left alone: CustomAvatars, Stats and Backpack use them and read the bare key, so even Ctrl+Shift+F6 would also fire Backpack's F6.
+With the game window in front: **Ctrl+Shift+1** test cue (an arc toward the nearest enemy outside your view, or a TEST arc toward a point 15 m to your right), **Ctrl+Shift+2** send a call, **Ctrl+Shift+3** fake an incoming call 8 m behind you, **Ctrl+Shift+4** write every sound event the game has to `UserData\VisualCues\fmod-events.txt`. The function keys are left alone: CustomAvatars, Stats and Backpack use them and read the bare key, so even Ctrl+Shift+F6 would also fire Backpack's F6.
 
 ## Logs
 
@@ -89,28 +102,20 @@ The console prints `[VisualCues]` lines; `MelonLoader\Latest.log` keeps them. `U
 - Gunfire from teammates, and the direction of a teammate talking on voice chat.
 - A teammate's ping or emote: the game has none to read.
 
-## Test plan for 0.2.0
+## Test plan for 0.3.0
 
-0.1.0 had one co-op headset run (2026-12-10). It found that no patch had installed (the noise, sound-rule and drawer cues never ran), that the mod read each new enemy's position before the game had set it (no special notice, no swarm), and the changes in the call, combat and teammate-down cues above. 0.2.0 is the first version whose patches can install. Each step names the log line that proves it.
+0.2.0's second headset run (2026-12-11, two players) logged 1744 noise cues, 419 special-enemy cues (401 of them ordinary enemies' arrival roars taken for a special's) and 104 swarm cues in 28 minutes, and drew a circle and a label on enemies in view, on the ceiling and behind walls. 0.3.0 draws nothing in view, merges noise by direction, takes only real specials, keeps one swarm per wave and moves all text low and small. Each step names the log line that proves it.
 
-**Solo (no other players)**
+**Solo**
 
-1. Start the game. The console must show `Patches: 4 installed`. If any is REFUSED or FAILED, the line says which cue is affected.
-2. In the hub, press **Ctrl+Shift+3**. A cyan *CALL Test call* arc must show behind you. Turn to it: it becomes a circle. It stays 8 seconds. This proves the HUD and the font (`HUD font captured`, `HUD markers use shader`).
-3. Double-click the **left** stick. *Nobody to call* must flash, and the log must say `Call from left NOT sent: ...` with the reason. Click the **right** stick twice: nothing. Hold both sticks: nothing from VisualCues.
-4. Start a mission. Within a few seconds the log must show `First positioned sound seen` and `enemy N: type ...` lines. Press **Ctrl+Shift+1** near an enemy: an orange marker on it.
-5. Let enemies come at you from behind and the sides without looking. Expect orange arcs on their side, red and pulsing when close, *closing* when they rush, *ALERT* when one notices you. `cue noise:` lines give the direction and distance of each. Note any you heard but did not see marked.
-6. At a horde (a crowd running in from one side), expect a **SWARM** marker (`Cue swarm:`). If none came, the `enemy` lines say whether they had `starts aggro True`; try `swarm_aggro_only = off`.
-7. When an Eater, Jock, Brute, Gunner or other special appears, expect a pink notice with its kind and direction, and a marker if it is within 80 m (`Cue big enemy:`, with a distance under a few hundred metres). If it says SPECIAL instead of a kind, the `enemy` line with `(special)` shows its skin name.
-8. When the fight starts, *COMBAT* shows for 4 s, and once it has been over for 4 s, *OUT OF COMBAT* (both `Cue combat:`). It must not flash again and again within one fight.
-9. Open a drawer and a door yourself: no marker (`opened by you` in the log). Watch an AI companion open one, if they do.
-10. Press **Ctrl+Shift+4** once in a mission and keep `fmod-events.txt`; with the end-of-level sound list in the log it shows which words to put in `sound_rule_words`.
+1. Start the game. The console must show `VisualCues 0.3.0` and `Patches: 4 installed`. The session log says `brought settings.txt up to 0.3.0` once, with what it changed; `settings.txt.bak-0.2` holds the old file.
+2. With `keys = on`, in the hub, press **Ctrl+Shift+3**: a cyan arc with *Test* at the bottom of the ring (the call is 8 m behind you). Turn round to face it: the arc goes and a faint thin circle shows instead.
+3. Press **Ctrl+Shift+1** with no enemy around: a pink arc with *TEST* on the right of the ring for 5 s. Turn right to face it: it goes away.
+4. In a mission, stand still and let enemies come from behind and the sides. Expect at most two orange arcs, one per direction, red and pulsing when one is close, and no text on them (`noise arc behind-left: nearest enemy ...`). Look at the enemies, including any on the ceiling or behind a wall in front of you: nothing is drawn on them.
+5. At a horde, one *SWARM* arc (`Cue swarm:`), and for 20 s after it `swarm: N more enemies within the cooldown ... joined the swarm on show` instead of new ones.
+6. Ordinary enemies' roars give no pink arc and no text. A real special outside your view gives one pink arc with its kind (`Cue big enemy: EATER appeared ...`); in view, the line ends `(in view: nothing drawn)`.
+7. A fight start shows a small *COMBAT* low in the view for 2 s; *OUT OF COMBAT* once it has been over 8 s (`Cue combat:`).
 
-**Co-op (two players, both with CustomAvatars 0.9.1+ and VisualCues 0.2.0)**
+**Co-op (two players with CustomAvatars 0.9.1+ and VisualCues; 0.2.0 and 0.3.0 can call each other)**
 
-1. In the mission, both logs must show `net: VisualCues player #xxxx found` and `hello from`. The 30-second `status:` line shows `1 with VisualCues`.
-2. Player A double-clicks the left stick. A sees *Call sent* and feels the buzz; A's log shows `call #1 sent` and `#xxxx got it`. B sees *A calls you* and a cyan marker *CALL* and A's name; B's log shows `Call received from #xxxx "name", N m away`.
-3. A calls while standing next to B, facing them: B still gets the notice and the marker for 8 s. A calls from behind a wall: B's marker points through it and follows A as A moves.
-4. A opens a drawer, a locker and a door near B but out of B's view: B sees DRAWER / LOCKER / DOOR markers (`cue handle`). If B sees OPENED instead, the logged path gives the word to add.
-5. A goes down: within a second B sees a small *A is down* line with no marker, or the log says the killfeed already showed it (`Cue teammate downed:`).
-6. With a third player who has no CustomAvatars: a call must give *Nobody to call* on both, and that player must notice nothing at all.
+1. Player A double-clicks the left stick out of B's view: B sees a cyan arc with A's name and *A calls you*, small and low. B turns to A: a faint circle on A, nothing else.
