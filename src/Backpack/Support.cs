@@ -111,8 +111,8 @@ namespace Backpack
     }
 
     /// <summary>
-    /// A crash guard for the calls into the game that change an item: hiding it, and the game's
-    /// own slot insert. A native fault in GameAssembly cannot be caught, so before such a step has
+    /// A crash guard for the calls into the game that change an item: the game's own slot insert,
+    /// and hiding or showing a slot's item. A native fault in GameAssembly cannot be caught, so before such a step has
     /// returned once in this run, its name is written to crash-guard.txt; when it returns, the
     /// file is deleted. A file found at startup means the previous run died inside that step:
     /// storing and retrieving then stay off for this run (the backpack does nothing), with a
@@ -234,7 +234,10 @@ namespace Backpack
         public bool Haptics = true;
         public float HapticStrength = 0.6f;
         public bool Indicator = true;
-        public bool Coop = true;
+        /// <summary>Draw other players' stored items above their name tags.</summary>
+        public bool NameTags = true;
+        /// <summary>At most this many icons per name tag; more are a "+N".</summary>
+        public int NameTagIcons = 4;
         public bool MissionEndFloppies = true;
         public bool Keys = true;
         public bool Verbose = false;
@@ -248,7 +251,7 @@ namespace Backpack
         private static readonly (string key, string value, string comment)[] Defaults =
         {
             ("enabled", "on", "on or off. Off stores nothing new. Items already in the backpack stay there and F7 still gives them back."),
-            ("capacity", "8", "1 to 64. How many items the backpack holds."),
+            ("capacity", "8", "1 to 64. How many items the backpack holds. It never holds more than the slots it uses (the log line `storage:` says how many there are)."),
             ("accept", "wrist", "wrist or floppies. wrist: anything the game's wrist slot takes (floppy disks, syringes, grenades, fuel cells, key heads, mission items). floppies: floppy disks only."),
             ("zone_radius", "22", "centimetres. Radius of the sphere your hand reaches into, behind your head."),
             ("zone_up", "5", "centimetres. The sphere's centre above your eyes."),
@@ -258,10 +261,11 @@ namespace Backpack
             ("haptics", "on", "on or off. A pulse when a hand enters the zone, and when an item goes in or comes out."),
             ("haptic_strength", "0.6", "0 to 1."),
             ("indicator", "on", "on or off. A small dot at your hand while it is in the zone: green when the held item can go in, blue when the backpack has something to take out, red when it is full or the item is not accepted, grey when there is nothing to do."),
-            ("coop", "on", "on or off. Off refuses to store while other players are in the session (stored items are loose items to them; see the README). Taking items out always works."),
             ("mission_end_floppies", "on", "on or off. When a mission ends, move floppy disks from the backpack into your empty wrist and hand slots, so the game counts them. The game counts only floppies in your slots."),
             ("keys", "on", "on or off. F5 logs the backpack, F6 stores what your right hand (else left) holds, F7 puts the top item in your right hand (else left). Desktop tests; the zone is not needed."),
             ("log_verbose", "off", "on or off. Also log zone entries and exits."),
+            ("name_tags", "on", "on or off. Small icons above other players' name tags for the items they keep hidden in their inventory slots (their backpack, and their selection wheel items if they use the wheel)."),
+            ("name_tag_icons", "4", "1 to 8. At most this many icons per name tag; the rest are shown as +N."),
         };
 
         /// <summary>Reads the file on the first call and whenever it changed, at most once a second. True when it was (re)read.</summary>
@@ -330,7 +334,9 @@ namespace Backpack
                     case "haptics": s.Haptics = Bool(val, true, key, problems); break;
                     case "haptic_strength": s.HapticStrength = Num(val, 0.6f, 0f, 1f, key, problems); break;
                     case "indicator": s.Indicator = Bool(val, true, key, problems); break;
-                    case "coop": s.Coop = Bool(val, true, key, problems); break;
+                    case "coop": break;   // 0.1.x only: stored items were loose items to other players then. 0.2.0 keeps them in your own slots.
+                    case "name_tags": s.NameTags = Bool(val, true, key, problems); break;
+                    case "name_tag_icons": s.NameTagIcons = (int)Math.Round(Num(val, 4f, 1f, 8f, key, problems)); break;
                     case "mission_end_floppies": s.MissionEndFloppies = Bool(val, true, key, problems); break;
                     case "keys": s.Keys = Bool(val, true, key, problems); break;
                     case "log_verbose": s.Verbose = Bool(val, false, key, problems); break;
@@ -344,9 +350,9 @@ namespace Backpack
             if (missing.Length > 0) { Log.Line("settings: added the keys this version knows and the file lacked, with their defaults; existing values unchanged"); File.AppendAllText(FilePath, missing.ToString()); _stamp = File.GetLastWriteTimeUtc(FilePath); }
 
             summary = string.Format(CultureInfo.InvariantCulture,
-                "enabled {0}, capacity {1}, accept {2}, zone radius {3:0} cm at {4:0} cm up, {5:0} cm back, {6:0} cm right; grip_retrieve {7}, haptics {8} ({9:0.##}), indicator {10}, coop {11}, mission_end_floppies {12}, keys {13}, log_verbose {14}",
+                "enabled {0}, capacity {1}, accept {2}, zone radius {3:0} cm at {4:0} cm up, {5:0} cm back, {6:0} cm right; grip_retrieve {7}, haptics {8} ({9:0.##}), indicator {10}, mission_end_floppies {11}, keys {12}, log_verbose {13}, name_tags {14} ({15} icons)",
                 On(s.Enabled), s.Capacity, s.Accept, s.ZoneRadius * 100f, s.ZoneUp * 100f, s.ZoneBack * 100f, s.ZoneRight * 100f,
-                On(s.GripRetrieve), On(s.Haptics), s.HapticStrength, On(s.Indicator), On(s.Coop), On(s.MissionEndFloppies), On(s.Keys), On(s.Verbose));
+                On(s.GripRetrieve), On(s.Haptics), s.HapticStrength, On(s.Indicator), On(s.MissionEndFloppies), On(s.Keys), On(s.Verbose), On(s.NameTags), s.NameTagIcons);
             if (problems.Count > 0) summary += "; problems: " + string.Join("; ", problems);
             return s;
         }

@@ -16,8 +16,10 @@ namespace Backpack
     /// routes CustomAvatars uses): ClientGame.Instance's systems give SnowbreedPlayerGameSystem
     /// (the local pawn, its controller and the remote players), SnowbreedItemSystem (handle to
     /// item) and ControllerHapticsSystem. The local pawn's SnowbreedHandsModule gives the two
-    /// HandBehaviours, each of which holds its hand slot and wrist slot. The head is the active
-    /// PlaySpaceBehaviour's head camera. Read once a second, and again whenever an object died.
+    /// HandBehaviours, each of which holds its hand slot and wrist slot, and the player's
+    /// ClientPlayerEquipment, whose inactive inventory container gives the backpack its slots.
+    /// The head is the active PlaySpaceBehaviour's head camera. Read once a second, and again
+    /// whenever an object died.
     /// </summary>
     public static class Game
     {
@@ -91,6 +93,17 @@ namespace Backpack
         public static ClientPlayerEntity Pawn { get; private set; }
         public static Transform Head { get; private set; }
 
+        /// <summary>
+        /// The slots the backpack stores into: all slots of the local player's inactive inventory
+        /// container (see <see cref="Plan.Storage"/>), in the container's own order. Read with the
+        /// rest once a second.
+        /// </summary>
+        public static readonly List<SnowbreedInteractableHandleSlot> BagSlots = new List<SnowbreedInteractableHandleSlot>();
+        public static string BagSlotsWhere { get; private set; } = "not read yet";
+        /// <summary>True when ClientPlayerEquipment.ActiveItemContainer named the container the player uses, so the other one is surely free.</summary>
+        public static bool BagSlotsCertain { get; private set; }
+        private static string _lastStorageLine = "";
+
         private static double _nextRefresh, _nextHeadSearch;
         private static string _lastLine = "";
 
@@ -111,6 +124,7 @@ namespace Backpack
         public static void Forget()
         {
             ClientGame = null; Players = null; Items = null; Haptics = null; Pawn = null; Head = null;
+            BagSlots.Clear(); BagSlotsWhere = "not read yet"; BagSlotsCertain = false;
             foreach (var h in Hands) { h.Behaviour = null; h.HandSlot = h.PowerSlot = h.ItemSlot = null; h.Equipment = null; h.Input = null; h.HeldHandle = null; h.HeldPtr = IntPtr.Zero; h.InZone = h.WasInZone = h.WasGrabbing = false; h.PopAtFrame = -1; }
             FindCache.Clear();
             _nextRefresh = 0;
@@ -139,6 +153,7 @@ namespace Backpack
                 ReadHand(LeftHand, hands?.LeftHandBehaviour);
                 ReadHand(RightHand, hands?.RightHandBehaviour);
                 ReadInput();
+                ReadStorage();
                 if (!Alive(Head) && now >= _nextHeadSearch) { _nextHeadSearch = now + 2.0; FindHead(); }
                 Report(Line());
             }
@@ -156,6 +171,98 @@ namespace Backpack
             try { h.Equipment = hb.playerEquipment; } catch { h.Equipment = null; }
             h.HeldHandle = null; h.HeldPtr = IntPtr.Zero;
             Log.Line($"hands: {h.Name} hand slot {TypeName(h.HandSlot)}, power (combat device) slot {TypeName(h.PowerSlot)}, wrist item slot {TypeName(h.ItemSlot)}; equipment {(Alive(h.Equipment) ? "found" : "not found")}");
+        }
+
+        /// <summary>
+        /// Finds the backpack's slots: the inactive one of ClientPlayerEquipment.Holster and
+        /// .SelectionWheel, chosen against ClientPlayerEquipment.ActiveItemContainer. These are
+        /// real player slots with a server network id (ServerPlayerEquipment.Create makes the
+        /// same wheel and holster slots on the server), so an item in one stays the player's on
+        /// every PC, as a wrist item does.
+        /// </summary>
+        private static void ReadStorage()
+        {
+            BagSlots.Clear();
+            BagSlotsCertain = false;
+            var eq = Alive(LeftHand.Equipment) ? LeftHand.Equipment : RightHand.Equipment;
+            if (!Alive(eq)) { BagSlotsWhere = "none (no ClientPlayerEquipment)"; ReportStorage(); return; }
+            Holster holster = null; SelectionWheel wheel = null; InventoryItemContainer active = null;
+            try { holster = eq.Holster; } catch (Exception e) { Log.Fail("reading ClientPlayerEquipment.Holster", e); }
+            try { wheel = eq.SelectionWheel; } catch (Exception e) { Log.Fail("reading ClientPlayerEquipment.SelectionWheel", e); }
+            try { active = eq.ActiveItemContainer; } catch (Exception e) { Log.Fail("reading ClientPlayerEquipment.ActiveItemContainer", e); }
+            var activeIsHolster = Alive(active) && Alive(holster) && active.Pointer == holster.Pointer;
+            var activeIsWheel = Alive(active) && Alive(wheel) && active.Pointer == wheel.Pointer;
+            bool holsterOn = false, wheelOn = false;
+            try { holsterOn = Alive(holster) && holster.IsActive; } catch { }
+            try { wheelOn = Alive(wheel) && wheel.IsActive; } catch { }
+            var choice = Plan.Storage(activeIsHolster, activeIsWheel, holsterOn, wheelOn, out var why);
+            BagSlotsCertain = activeIsHolster != activeIsWheel;
+            if (choice == Plan.Container.Wheel) AddSlots(WheelSlots(wheel), BagSlots);
+            else AddSlots(HolsterSlots(holster), BagSlots);
+            BagSlotsWhere = $"{BagSlots.Count} {(choice == Plan.Container.Wheel ? "selection wheel" : "holster")} slot(s): {why}";
+            ReportStorage();
+        }
+
+        private static void ReportStorage()
+        {
+            if (BagSlotsWhere == _lastStorageLine) return;
+            _lastStorageLine = BagSlotsWhere;
+            Log.Line("storage: " + BagSlotsWhere);
+        }
+
+        public static IEnumerable<SnowbreedInteractableHandleSlot> WheelSlots(SelectionWheel wheel)
+        {
+            if (!Alive(wheel)) yield break;
+            Il2CppSystem.Collections.Generic.List<SelectionWheelHandleSlot> list = null;
+            try { list = wheel.slots; } catch (Exception e) { Log.Fail("reading SelectionWheel.slots", e); }
+            if (list == null) yield break;
+            for (var i = 0; i < list.Count; i++) yield return list[i];
+        }
+
+        public static IEnumerable<SnowbreedInteractableHandleSlot> HolsterSlots(Holster holster)
+        {
+            if (!Alive(holster)) yield break;
+            Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<HolsterHandleSlot> arr = null;
+            try { arr = holster.slots; } catch (Exception e) { Log.Fail("reading Holster.slots", e); }
+            if (arr == null) yield break;
+            for (var i = 0; i < arr.Length; i++) yield return arr[i];
+        }
+
+        private static void AddSlots(IEnumerable<SnowbreedInteractableHandleSlot> from, List<SnowbreedInteractableHandleSlot> to)
+        {
+            foreach (var s in from) if (Alive(s)) to.Add(s);
+        }
+
+        /// <summary>The equipment of a player pawn, through one of its hands (HandBehaviour.playerEquipment).</summary>
+        public static ClientPlayerEquipment EquipmentOf(ClientPlayerEntity pawn)
+        {
+            try
+            {
+                var hands = pawn?.SnowbreedHandsModule;
+                if (hands == null) return null;
+                var eq = hands.LeftHandBehaviour?.playerEquipment;
+                if (!Alive(eq)) eq = hands.RightHandBehaviour?.playerEquipment;
+                return Alive(eq) ? eq : null;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>The other players' pawns on this PC (AI companions included if the game lists them).</summary>
+        public static List<ClientPlayerEntity> RemotePawns()
+        {
+            var result = new List<ClientPlayerEntity>();
+            try
+            {
+                var list = Players?.RemotePlayers?.TryCast<Il2CppSystem.Collections.Generic.List<Il2CppVertigo.ECS.Entity>>();
+                if (list == null) return result;
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var p = list[i]?.TryCast<ClientPlayerEntity>();
+                    if (p != null && Alive(p) && (Pawn == null || p.Pointer != Pawn.Pointer)) result.Add(p);
+                }
+            }
+            catch (Exception e) { Log.Fail("listing the other players", e); }
+            return result;
         }
 
         public static string TypeName(Il2CppObjectBase o)

@@ -8,7 +8,7 @@ using Il2CppVertigo.Snowbreed;
 using Il2CppVertigo.Snowbreed.Client;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(Core), "Backpack", "0.1.1", "Foxipso")]
+[assembly: MelonInfo(typeof(Core), "Backpack", "0.2.0", "Foxipso")]
 [assembly: MelonGame("Vertigo Games", "AfterTheFall")]
 
 namespace Backpack
@@ -16,17 +16,18 @@ namespace Backpack
     /// <summary>
     /// A backpack behind your head: let go of an item the wrist slot would take with your hand
     /// over your shoulder and it goes in; grip there with an empty hand and the top item comes out.
-    /// See Bag for what "in the backpack" means to the game, and README.md for the research.
+    /// The items go into hidden slots of your own inventory (Bag), and other players' stored items
+    /// show above their name tags (NameTags). README.md has the research.
     ///
     /// One Harmony prefix, on SessionTrackingModule.HandleOnPreSessionStateChangedEvent (acting at mission end only), so
     /// floppy disks in the backpack can go into your slots before the game counts them. Everything
-    /// else is polled in OnUpdate. The mod sends nothing of its own; the game's own release and
-    /// slot-insert messages go out as they would for any grab or drop. Every entry point catches
+    /// else is polled in OnUpdate. The mod sends nothing of its own; the game's own slot inserts and
+    /// slot hides go out as they would for the selection wheel. Every entry point catches
     /// its own exceptions and logs to UserData\Backpack\log.md, never to Unity's log.
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.1.1";
+        public const string Version = "0.2.0";
         public static MelonLogger.Instance Logger;
 
         public override void OnInitializeMelon()

@@ -10,21 +10,22 @@ namespace Backpack
     /// <summary>
     /// The backpack: a stack of items the local player put behind their head.
     ///
-    /// What "in the backpack" means. The game has no slot for it, and a mod cannot make one: every
-    /// player slot has a network id the server created, and every insert or removal is a
-    /// transaction the server checks (InteractableSlotClientChangeTransactionNetworkMessage). So an
-    /// item goes in like this: the player lets go of it with the hand in the zone, the game
-    /// releases it as it would anywhere (its own release and throw messages), and then the mod
-    /// hides it on this PC only: renderers, lights and colliders off, rigidbodies kinematic, its
-    /// handles not targetable (InteractableHandle.SetOverrideCanBeTargeted(false)), parked at your
-    /// body. Nothing is sent by the mod. Taking it out undoes all that, puts it at the hand and
-    /// asks the game to insert it into the hand slot (SnowbreedInteractor.TryInsertItemIntoSlot),
-    /// which is the game's own transaction, exactly as if the hand had grabbed it.
+    /// What "in the backpack" means (0.2.0). The item goes into a real slot of the player, the
+    /// way the game keeps an item on the wrist or in the selection wheel: one of the slots of the
+    /// inventory container the player does not use (<see cref="Game.BagSlots"/>, chosen by
+    /// <see cref="Plan.Storage"/>). The insert is the game's own (SnowbreedInteractor.TryInsertItemIntoSlot),
+    /// so ClientInteractableSlotNetworking sends it to the server as a slot transaction and every
+    /// PC sees the item in this player's slot, not on the ground. Then the slot hides it with the
+    /// game's own InteractableSlot.SetInteractableHidden, which is what SelectionWheelHandleSlotBehaviour.OnDisable
+    /// does to every wheel item when the wheel closes; the hide is a networked slot action too.
+    /// On this PC the item's renderers are also switched off and its handles made untargetable,
+    /// in case the slot has no view that reacts to the hide.
     ///
-    /// Consequences, all logged: to the server and other players the item is a loose item where it
-    /// fell, so a teammate can pick it up (it then leaves the backpack); the item belongs to the
-    /// scene and is gone when the scene ends; and floppies are counted at the end of a mission only
-    /// from your slots, which <see cref="BeforeFloppyCollection"/> handles.
+    /// 0.1.x let the game drop the item and hid it on this PC only, so other players saw it on
+    /// the floor and could take it, and LootBeam kept marking it as a dropped item.
+    ///
+    /// Taking an item out unhides the slot and inserts the item into the hand slot with the same
+    /// game call, as a draw from a holster or the wheel would.
     /// </summary>
     public static class Bag
     {
@@ -34,14 +35,13 @@ namespace Backpack
             public ClientSnowbreedItem Item;
             public SnowbreedInteractableHandle Handle;
             public readonly List<SnowbreedInteractableHandle> Handles = new List<SnowbreedInteractableHandle>();
+            public SnowbreedInteractableHandleSlot Slot;
             public IntPtr ItemPtr;
             public string Name;
             public bool IsFloppy;
             public double At;
             public readonly List<(Renderer r, bool was)> Renderers = new List<(Renderer, bool)>();
             public readonly List<(Light l, bool was)> Lights = new List<(Light, bool)>();
-            public readonly List<(Collider c, bool was)> Colliders = new List<(Collider, bool)>();
-            public readonly List<(Rigidbody b, bool kinematic, bool detect)> Bodies = new List<(Rigidbody, bool, bool)>();
             public int Reasserts;
         }
 
@@ -50,7 +50,7 @@ namespace Backpack
 
         private static int _frame;
         private static double _nextCheck, _nextStatus = 60.0;
-        private static int _stored, _retrieved, _refused, _lost, _floppiesSlotted, _floppiesUncounted;
+        private static int _stored, _retrieved, _refused, _lost, _adopted, _floppiesSlotted, _floppiesUncounted;
 
         // ---------------------------------------------------------------- per frame
 
@@ -59,8 +59,8 @@ namespace Backpack
             _frame++;
             Game.Refresh();
             var s = Settings.Current;
-            if (Clock.Now >= _nextCheck) { _nextCheck = Clock.Now + 0.25; Check(); }
-            Park();
+            if (Clock.Now >= _nextCheck) { _nextCheck = Clock.Now + 0.25; Check(); Adopt(); }
+            NameTags.Tick(s);
             if (!Game.Ready || Guard.Tripped != null) { Indicator.Hide(); return; }
 
             foreach (var h in Game.Hands) TickHand(h, s);
@@ -87,9 +87,8 @@ namespace Backpack
                 if (s.Verbose) Log.Line($"zone: {h.Name} hand {(h.InZone ? "entered" : "left")} ({dist * 100f:0} cm from the centre)");
             }
 
-            // Release detection: the hand held a handle last frame and holds nothing (or another
-            // handle) now. The release happened between the two frames, so either frame being in
-            // the zone counts.
+            // Release detection: the hand held a handle last frame and holds nothing now. The
+            // release happened between the two frames, so either frame being in the zone counts.
             var held = h.Held();
             var heldPtr = held?.Pointer ?? IntPtr.Zero;
             if (h.HeldPtr != IntPtr.Zero && heldPtr != h.HeldPtr && heldPtr == IntPtr.Zero && (h.InZone || h.WasInZone) && s.Enabled)
@@ -143,37 +142,21 @@ namespace Backpack
             catch (Exception e) { Log.Fail("storing a released item", e); }
         }
 
-        /// <summary>Puts an item that the game has just released (or that F6 releases) into the backpack.</summary>
+        /// <summary>The backpack's capacity now: the setting, capped by the slots it has.</summary>
+        public static int Capacity => Plan.Capacity(Settings.Current.Capacity, Game.BagSlots.Count);
+
+        /// <summary>Puts an item that the game has just released (or that F6 releases) into a backpack slot.</summary>
         private static bool Store(Game.HandState h, SnowbreedInteractableHandle handle, SnowbreedInteractor it, string why)
         {
-            var s = Settings.Current;
             var item = it.Item;
             var name = Describe(item);
             // The game must have let go of it: not in any slot, not held by anyone. Checked first,
             // so an item the game put into one of its own slots is never reported as refused.
             if (handle.IsInsertedIntoSlot) { Log.Line($"store: {name} went into a game slot when released ({SlotName(handle)}); left there"); return false; }
             if (HeldBySomeone(item, out var holder)) { Log.Line($"store: {name} is still held ({holder}); not stored"); return false; }
-            if (!Accepts(h, handle, item, out var reason))
-            {
-                _refused++;
-                Log.Headline($"store REFUSED ({why}, {h.Name} hand): {name}: {reason}. The game dropped it as usual.");
-                Game.Pulse(h, 0.02f, 0.25f);
-                return false;
-            }
-            if (Stack.Count >= s.Capacity)
-            {
-                _refused++;
-                Log.Headline($"store REFUSED ({why}, {h.Name} hand): {name}: the backpack is full ({Stack.Count}/{s.Capacity}). The game dropped it as usual.");
-                Game.Pulse(h, 0.02f, 0.25f);
-                return false;
-            }
-            var others = Game.OtherPlayers();
-            if (!s.Coop && others > 0)
-            {
-                _refused++;
-                Log.Headline($"store REFUSED ({why}, {h.Name} hand): {name}: {others} other player(s) in the session and `coop = off`. The game dropped it as usual.");
-                return false;
-            }
+            if (!Accepts(item, out var reason)) return Refuse(h, why, name, reason);
+            if (Game.BagSlots.Count == 0) return Refuse(h, why, name, $"there are no backpack slots ({Game.BagSlotsWhere})");
+            if (Stack.Count >= Capacity) return Refuse(h, why, name, $"the backpack is full ({Stack.Count}/{Capacity})");
             foreach (var e in Stack) if (e.ItemPtr == item.Pointer) { Log.Line($"store: {name} is already in the backpack"); return false; }
 
             var entry = new Stored { Interactor = it, Item = item, Handle = handle, ItemPtr = item.Pointer, Name = name, IsFloppy = item.TryCast<FloppyDiskItem>() != null, At = Clock.Now };
@@ -185,19 +168,41 @@ namespace Backpack
             catch (Exception e) { Log.Fail("reading an item's handles", e); }
             if (entry.Handles.Count == 0) entry.Handles.Add(handle);
 
-            if (!Guard.Enter("hide an item")) return false;
-            try { Hide(entry); }
-            finally { Guard.Leave("hide an item"); }
-
-            Stack.Add(entry);
-            _stored++;
-            Game.Pulse(h, 0.08f, 0.9f);
-            Log.Headline($"stored ({why}, {h.Name} hand): {name}. The backpack holds {Stack.Count}/{s.Capacity}: {Contents()}" +
-                         (others > 0 ? $". Note: {others} other player(s) in the session see it as a loose item where it fell and can pick it up." : ""));
-            return true;
+            var tried = new StringBuilder();
+            for (var i = 0; i < Game.BagSlots.Count; i++)
+            {
+                var slot = Game.BagSlots[i];
+                if (!Game.Alive(slot) || slot.HasInteractableInserted) continue;
+                bool takes;
+                try { takes = slot.CanAcceptInteractable(handle); }
+                catch (Exception e) { Log.Fail("asking a backpack slot whether it takes an item", e); takes = false; }
+                if (!takes) { tried.Append(tried.Length > 0 ? ", " : "").Append($"slot {i + 1} ({Game.TypeName(slot)}) does not take it"); continue; }
+                if (!Insert(entry, slot, $"backpack slot {i + 1}"))
+                {
+                    tried.Append(tried.Length > 0 ? ", " : "").Append($"slot {i + 1} refused the insert");
+                    if (handle.IsInsertedIntoSlot) break;   // it went somewhere else; nothing more to try
+                    continue;
+                }
+                entry.Slot = slot;
+                HideInSlot(entry);
+                Stack.Add(entry);
+                _stored++;
+                Game.Pulse(h, 0.08f, 0.9f);
+                Log.Headline($"stored ({why}, {h.Name} hand): {name} in backpack slot {i + 1} ({Game.TypeName(slot)}). The backpack holds {Stack.Count}/{Capacity}: {Contents()}");
+                return true;
+            }
+            return Refuse(h, why, name, tried.Length > 0 ? $"no backpack slot took it: {tried}" : "every backpack slot is in use");
         }
 
-        private static bool Accepts(Game.HandState h, SnowbreedInteractableHandle handle, ClientSnowbreedItem item, out string reason)
+        private static bool Refuse(Game.HandState h, string why, string name, string reason)
+        {
+            _refused++;
+            Log.Headline($"store REFUSED ({why}, {h.Name} hand): {name}: {reason}. The game dropped it as usual.");
+            Game.Pulse(h, 0.02f, 0.25f);
+            return false;
+        }
+
+        private static bool Accepts(ClientSnowbreedItem item, out string reason)
         {
             if (Settings.Current.Accept == "floppies")
             {
@@ -205,10 +210,8 @@ namespace Backpack
                 reason = floppy ? "a floppy disk" : "not a floppy disk and `accept = floppies`";
                 return floppy;
             }
-            // By item type. 0.1.0 asked HandBehaviour.wristSlot, which is the combat-device power
-            // slot, so it refused every floppy and booster (test of 2026-12-10). The types below are
-            // ClientPlayerEquipment.WristSlotAcceptedTypes from the game's static constructor:
-            // what a wrist or hand keeps besides guns, melee weapons, ammo and junk.
+            // By item type: ClientPlayerEquipment.WristSlotAcceptedTypes from the game's static
+            // constructor, what a wrist keeps besides guns, melee weapons, ammo and junk.
             string kind = null;
             if (item.TryCast<FloppyDiskItem>() != null) kind = "a floppy disk";
             else if (item.TryCast<BoosterItem>() != null) kind = "a booster (syringe)";
@@ -238,35 +241,72 @@ namespace Backpack
             return false;
         }
 
-        // ---------------------------------------------------------------- hide, park, restore
+        /// <summary>The game's own insert, checked afterwards: the handle must be in that very slot.</summary>
+        private static bool Insert(Stored e, SnowbreedInteractableHandleSlot slot, string slotName)
+        {
+            if (!Guard.Enter("insert an item into a slot")) return false;
+            try
+            {
+                var ok = e.Interactor.TryInsertItemIntoSlot(slot);
+                var there = IsIn(e.Handle, slot);
+                if (!there) Log.Line($"insert: {e.Name} into the {slotName}: TryInsertItemIntoSlot returned {ok}, the item is {(e.Handle.IsInsertedIntoSlot ? "in " + SlotName(e.Handle) : "in no slot")}");
+                return there;
+            }
+            catch (Exception ex) { Log.Fail($"inserting an item into the {slotName}", ex); return false; }
+            finally { Guard.Leave("insert an item into a slot"); }
+        }
 
-        private static void Hide(Stored e)
+        private static bool IsIn(SnowbreedInteractableHandle handle, SnowbreedInteractableHandleSlot slot)
+        {
+            try
+            {
+                if (!Game.Alive(handle) || !Game.Alive(slot) || !handle.IsInsertedIntoSlot) return false;
+                var s = handle.Slot;
+                return s != null && s.Pointer == slot.Pointer;
+            }
+            catch { return false; }
+        }
+
+        // ---------------------------------------------------------------- hide and show
+
+        /// <summary>
+        /// The game's networked hide on the slot, then the same locally. The renderers' states are
+        /// read before the game's hide, so taking the item out restores what it looked like.
+        /// </summary>
+        private static void HideInSlot(Stored e)
         {
             var go = e.Item.Behaviour?.gameObject;
-            if (Game.Alive(go))
+            if (e.Renderers.Count == 0 && Game.Alive(go))
             {
-                foreach (var r in go.GetComponentsInChildren<Renderer>(true)) if (Game.Alive(r)) { e.Renderers.Add((r, r.enabled)); r.enabled = false; }
-                foreach (var l in go.GetComponentsInChildren<Light>(true)) if (Game.Alive(l)) { e.Lights.Add((l, l.enabled)); l.enabled = false; }
-                foreach (var c in go.GetComponentsInChildren<Collider>(true)) if (Game.Alive(c)) { e.Colliders.Add((c, c.enabled)); c.enabled = false; }
-                foreach (var b in go.GetComponentsInChildren<Rigidbody>(true))
-                    if (Game.Alive(b))
-                    {
-                        e.Bodies.Add((b, b.isKinematic, b.detectCollisions));
-                        if (!b.isKinematic) { b.velocity = Vector3.zero; b.angularVelocity = Vector3.zero; }
-                        b.isKinematic = true;
-                        b.detectCollisions = false;
-                    }
+                foreach (var r in go.GetComponentsInChildren<Renderer>(true)) if (Game.Alive(r)) e.Renderers.Add((r, r.enabled));
+                foreach (var l in go.GetComponentsInChildren<Light>(true)) if (Game.Alive(l)) e.Lights.Add((l, l.enabled));
             }
-            else Log.Line($"hide: {e.Name} has no item GameObject; only its handles are made untargetable");
+            if (Guard.Enter("hide a slot's item"))
+            {
+                try { if (Game.Alive(e.Slot) && e.Slot.HasInteractableInserted && !e.Slot.IsInteractableHidden) e.Slot.SetInteractableHidden(); }
+                catch (Exception ex) { Log.Fail("InteractableSlot.SetInteractableHidden", ex); }
+                finally { Guard.Leave("hide a slot's item"); }
+            }
+            foreach (var (r, _) in e.Renderers) if (Game.Alive(r)) r.enabled = false;
+            foreach (var (l, _) in e.Lights) if (Game.Alive(l)) l.enabled = false;
             foreach (var x in e.Handles) SetTargetable(x, false);
         }
 
-        private static void Restore(Stored e)
+        private static void ShowInSlot(Stored e)
+        {
+            if (Guard.Enter("show a slot's item"))
+            {
+                try { if (Game.Alive(e.Slot) && e.Slot.HasInteractableInserted && e.Slot.IsInteractableHidden) e.Slot.SetInteractableUnhidden(); }
+                catch (Exception ex) { Log.Fail("InteractableSlot.SetInteractableUnhidden", ex); }
+                finally { Guard.Leave("show a slot's item"); }
+            }
+            RestoreLocal(e);
+        }
+
+        private static void RestoreLocal(Stored e)
         {
             foreach (var (r, was) in e.Renderers) if (Game.Alive(r)) r.enabled = was;
             foreach (var (l, was) in e.Lights) if (Game.Alive(l)) l.enabled = was;
-            foreach (var (c, was) in e.Colliders) if (Game.Alive(c)) c.enabled = was;
-            foreach (var (b, kin, det) in e.Bodies) if (Game.Alive(b)) { b.isKinematic = kin; b.detectCollisions = det; }
             foreach (var x in e.Handles) SetTargetable(x, true);
         }
 
@@ -277,19 +317,7 @@ namespace Backpack
             catch (Exception ex) { Log.Fail("InteractableHandle.SetOverrideCanBeTargeted", ex); }
         }
 
-        /// <summary>Stored items ride along inside your body, out of reach of your hands, so they are never left behind in another room.</summary>
-        private static void Park()
-        {
-            if (Stack.Count == 0 || !Game.Alive(Game.Head)) return;
-            var p = Game.Head.position + Vector3.down * 0.6f;
-            foreach (var e in Stack)
-            {
-                try { var tr = e.Item.Behaviour?.transform; if (Game.Alive(tr)) tr.position = p; }
-                catch { }
-            }
-        }
-
-        /// <summary>Four times a second: drops entries the game took back, re-hides anything the game showed again.</summary>
+        /// <summary>Four times a second: drops entries the game took out of their slot, hides again what the game showed.</summary>
         private static void Check()
         {
             for (var i = Stack.Count - 1; i >= 0; i--)
@@ -300,26 +328,61 @@ namespace Backpack
                 {
                     if (!Game.Alive(e.Item) || !Game.Alive(e.Interactor) || !Game.Alive(e.Handle)) gone = "the game destroyed it (scene end or the item was removed)";
                     else if (e.Handle.IsDisposed) gone = "the game disposed of it";
-                    else if (!Game.Alive(e.Item.Behaviour)) gone = "its GameObject was destroyed (scene end, or the game removed it)";
-                    else if (HeldBySomeone(e.Item, out var holder)) gone = $"{holder} picked it up";
-                    else if (e.Handle.IsInsertedIntoSlot) gone = $"the game put it into a slot ({SlotName(e.Handle)})";
+                    else if (!Game.Alive(e.Slot)) gone = "its slot is gone (scene end or the player was rebuilt)";
+                    else if (!IsIn(e.Handle, e.Slot)) gone = HeldBySomeone(e.Item, out var holder) ? $"{holder} took it" : e.Handle.IsInsertedIntoSlot ? $"the game moved it into another slot ({SlotName(e.Handle)})" : "the game took it out of its slot";
                 }
                 catch (Exception ex) { gone = $"it could not be read any more ({ex.GetType().Name})"; }
                 if (gone != null)
                 {
                     Stack.RemoveAt(i);
                     _lost++;
-                    try { if (Game.Alive(e.Item)) Restore(e); } catch { }
+                    try { if (Game.Alive(e.Item)) RestoreLocal(e); } catch { }
                     Log.Headline($"LEFT the backpack: {e.Name}{(e.IsFloppy ? " (a floppy disk)" : "")}: {gone}. The backpack holds {Stack.Count}: {Contents()}");
                     continue;
                 }
-                // The game may switch a renderer back on (item state messages); keep it hidden.
-                foreach (var (r, _) in e.Renderers)
+                // The game may show the item again (a slot unhide from the server, an item state
+                // message); keep it hidden.
+                var shown = false;
+                try { shown = !e.Slot.IsInteractableHidden; } catch { }
+                foreach (var (r, _) in e.Renderers) if (Game.Alive(r) && r.enabled) shown = true;
+                if (shown)
                 {
-                    if (!Game.Alive(r) || !r.enabled) continue;
-                    r.enabled = false;
-                    if (e.Reasserts++ < 3) Log.Line($"hide: the game showed {e.Name} again ({r.name}); hidden again");
+                    if (e.Reasserts++ < 3) Log.Line($"hide: {e.Name} was showing again; hidden again");
+                    HideInSlot(e);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Items found in a backpack slot that the stack does not know: after a restart of the
+        /// mod, or if the game put something there. They are added on top, so nothing hidden in a
+        /// backpack slot is out of reach. Only when the game named the container the player uses:
+        /// otherwise (the hub) the slots may be the player's own wheel.
+        /// </summary>
+        private static void Adopt()
+        {
+            if (!Game.Ready || Guard.Tripped != null || !Game.BagSlotsCertain) return;
+            for (var i = 0; i < Game.BagSlots.Count; i++)
+            {
+                var slot = Game.BagSlots[i];
+                try
+                {
+                    if (!Game.Alive(slot) || !slot.HasInteractableInserted) continue;
+                    var known = false;
+                    foreach (var e in Stack) if (Game.Alive(e.Slot) && e.Slot.Pointer == slot.Pointer) { known = true; break; }
+                    if (known) continue;
+                    var handle = slot.Interactable?.TryCast<SnowbreedInteractableHandle>();
+                    var it = Game.InteractorOf(handle);
+                    if (it == null || !Game.Alive(it.Item)) continue;
+                    var entry = new Stored { Interactor = it, Item = it.Item, Handle = handle, Slot = slot, ItemPtr = it.Item.Pointer, Name = Describe(it.Item), IsFloppy = it.Item.TryCast<FloppyDiskItem>() != null, At = Clock.Now };
+                    try { var hs = it.Handles; if (hs != null) for (var j = 0; j < hs.Count; j++) if (Game.Alive(hs[j])) entry.Handles.Add(hs[j]); } catch { }
+                    if (entry.Handles.Count == 0) entry.Handles.Add(handle);
+                    HideInSlot(entry);
+                    Stack.Add(entry);
+                    _adopted++;
+                    Log.Headline($"found in backpack slot {i + 1}: {entry.Name}; it is in the backpack now. The backpack holds {Stack.Count}: {Contents()}");
+                }
+                catch (Exception e) { Log.Fail("checking the backpack slots for items", e); }
             }
         }
 
@@ -336,41 +399,30 @@ namespace Backpack
         }
 
         /// <summary>
-        /// Shows the item, puts it at the slot and asks the game to insert it. On a refusal the item
-        /// goes back on the stack, hidden again, so nothing is dropped by the mod.
+        /// Shows the item and moves it from its backpack slot into <paramref name="slot"/> with the
+        /// game's insert. On a refusal it goes back on the stack, hidden again, if it is still in
+        /// its backpack slot.
         /// </summary>
         private static bool InsertInto(Stored e, SnowbreedInteractableHandleSlot slot, string slotName, string why, Game.HandState pulse)
         {
             if (!Game.Alive(e.Item) || !Game.Alive(e.Interactor)) { _lost++; Log.Headline($"retrieve ({why}): {e.Name} is gone (the game destroyed it); removed from the backpack"); return false; }
-            if (!Guard.Enter("insert an item into a slot")) { Stack.Add(e); return false; }
-            var ok = false;
-            try
+            ShowInSlot(e);
+            if (!Insert(e, slot, $"{slotName} slot"))
             {
-                Restore(e);
-                try
+                if (IsIn(e.Handle, e.Slot))
                 {
-                    var tr = e.Item.Behaviour?.transform;
-                    if (Game.Alive(tr) && pulse != null) { tr.position = pulse.Position; tr.rotation = pulse.Rotation; }
-                }
-                catch { }
-                ok = e.Interactor.TryInsertItemIntoSlot(slot);
-                var inserted = ok && slot.HasInteractableInserted && e.Handle.IsInsertedIntoSlot;
-                if (!inserted)
-                {
-                    Log.Headline($"retrieve ({why}): the game did not insert {e.Name} into the {slotName} slot (TryInsertItemIntoSlot returned {ok}); it stays in the backpack");
-                    Hide(e);
+                    HideInSlot(e);
                     Stack.Add(e);
-                    if (pulse != null) Game.Pulse(pulse, 0.02f, 0.25f);
-                    return false;
+                    Log.Headline($"retrieve ({why}): the game did not move {e.Name} into the {slotName} slot; it stays in the backpack");
                 }
-            }
-            catch (Exception ex)
-            {
-                Log.Fail($"inserting an item into the {slotName} slot", ex);
-                try { if (Game.Alive(e.Item) && !e.Handle.IsInsertedIntoSlot) { Hide(e); Stack.Add(e); Log.Line($"retrieve: {e.Name} stays in the backpack after the failure"); } } catch { }
+                else
+                {
+                    _lost++;
+                    Log.Headline($"retrieve ({why}): the game did not move {e.Name} into the {slotName} slot, and it is no longer in its backpack slot ({(e.Handle.IsInsertedIntoSlot ? SlotName(e.Handle) : "in no slot")}); removed from the backpack");
+                }
+                if (pulse != null) Game.Pulse(pulse, 0.02f, 0.25f);
                 return false;
             }
-            finally { Guard.Leave("insert an item into a slot"); }
             _retrieved++;
             if (pulse != null) Game.Pulse(pulse, 0.08f, 0.9f);
             Log.Headline($"retrieved ({why}) into the {slotName}: {e.Name}. The backpack holds {Stack.Count}: {Contents()}");
@@ -381,13 +433,11 @@ namespace Backpack
 
         /// <summary>
         /// Called (Harmony prefix on SessionTrackingModule.HandleOnPreSessionStateChangedEvent, only
-        /// for the state Ended) just before the game runs CollectFloppiesOnPlayer. That method runs
-        /// on every session state change (0.1.0 hooked it directly and so fired at mission start
-        /// too), but only the Ended call matters: it counts the floppy disks in your hand, power
-        /// and wrist slots (PlayerEquipment.HandleSlots) and nothing else. Floppies still in the
-        /// backpack would not count, so they go into your empty wrist slots, then empty hand slots,
-        /// through the game's own insert. Floppies left over (more floppies than empty slots) are
-        /// logged; the mod does not credit anything itself.
+        /// for the state Ended) just before the game runs CollectFloppiesOnPlayer, which counts the
+        /// floppy disks in your hand, power and wrist slots (PlayerEquipment.HandleSlots) and
+        /// nothing else. Floppies in the backpack go into your empty wrist slots, then empty hand
+        /// slots, through the game's own insert. Floppies left over are logged; the mod does not
+        /// credit anything itself.
         /// </summary>
         public static void BeforeFloppyCollection()
         {
@@ -397,9 +447,6 @@ namespace Backpack
             if (floppies == 0) return;
             if (!Settings.Current.MissionEndFloppies) { _floppiesUncounted += floppies; Log.Headline($"mission end: `mission_end_floppies = off`, so the {floppies} floppy disk(s) in the backpack are NOT counted"); return; }
             if (!Game.Ready) Game.Refresh();
-            // The slots the game counts are PlayerEquipment.HandleSlots, so the candidates come from
-            // the equipment itself: its wrist slots first, then its hand slots. The game's own
-            // CanAcceptInteractable decides (type, and that the slot has room).
             var slots = new List<(SnowbreedInteractableHandleSlot slot, string name)>();
             var eq = Game.Alive(Game.LeftHand.Equipment) ? Game.LeftHand.Equipment : Game.RightHand.Equipment;
             if (Game.Alive(eq))
@@ -459,8 +506,8 @@ namespace Backpack
             var handle = h.Held();
             var it = Game.InteractorOf(handle);
             if (it == null) { Log.Headline($"F6: the {h.Name} hand holds something that is not an item"); return; }
-            if (!Accepts(h, handle, it.Item, out var reason)) { _refused++; Log.Headline($"F6: {Describe(it.Item)} is not stored: {reason}; it stays in the {h.Name} hand"); return; }
-            if (Stack.Count >= Settings.Current.Capacity) { _refused++; Log.Headline($"F6: the backpack is full ({Stack.Count}/{Settings.Current.Capacity}); it stays in the {h.Name} hand"); return; }
+            if (!Accepts(it.Item, out var reason)) { _refused++; Log.Headline($"F6: {Describe(it.Item)} is not stored: {reason}; it stays in the {h.Name} hand"); return; }
+            if (Stack.Count >= Capacity) { _refused++; Log.Headline($"F6: the backpack is full ({Stack.Count}/{Capacity}); it stays in the {h.Name} hand"); return; }
             if (!Guard.Enter("release from a hand slot")) return;
             try
             {
@@ -494,7 +541,7 @@ namespace Backpack
             if (held != null)
             {
                 var it = Game.InteractorOf(held);
-                var ok = it != null && Accepts(shown, held, it.Item, out _) && Stack.Count < s.Capacity && s.Enabled;
+                var ok = it != null && Accepts(it.Item, out _) && Stack.Count < Capacity && s.Enabled;
                 c = ok ? new Color(0.2f, 1f, 0.3f) : new Color(1f, 0.25f, 0.2f);
             }
             else c = Stack.Count > 0 ? new Color(0.25f, 0.55f, 1f) : new Color(0.6f, 0.6f, 0.6f);
@@ -526,15 +573,24 @@ namespace Backpack
 
         private static void LogContents(string why)
         {
-            Log.Headline($"{why}: the backpack holds {Stack.Count}/{Settings.Current.Capacity}: {Contents()}");
+            Log.Headline($"{why}: the backpack holds {Stack.Count}/{Capacity}: {Contents()}");
+            Log.Line($"{why}: storage {Game.BagSlotsWhere}");
+            for (var i = 0; i < Game.BagSlots.Count; i++)
+            {
+                var slot = Game.BagSlots[i];
+                string state;
+                try { state = !Game.Alive(slot) ? "gone" : !slot.HasInteractableInserted ? "empty" : (slot.IsInteractableHidden ? "hidden " : "SHOWN ") + Describe(Game.InteractorOf(slot.Interactable?.TryCast<SnowbreedInteractableHandle>())?.Item); }
+                catch (Exception e) { state = "unreadable (" + e.GetType().Name + ")"; }
+                Log.Line($"{why}: backpack slot {i + 1} {Game.TypeName(slot)}: {state}");
+            }
             Status();
         }
 
         public static void Status()
         {
-            Log.Line($"status: {Stack.Count} in the backpack; this session stored {_stored}, retrieved {_retrieved}, refused {_refused}, left the backpack {_lost}; " +
+            Log.Line($"status: {Stack.Count} in the backpack; this session stored {_stored}, retrieved {_retrieved}, refused {_refused}, left the backpack {_lost}, found in slots {_adopted}; " +
                      $"mission-end floppies put into slots {_floppiesSlotted}, not counted {_floppiesUncounted}; game {(Game.Ready ? "ready" : "not ready")}; " +
-                     $"other players {Game.OtherPlayers()}; failures: {Log.FailureSummary()}");
+                     $"storage {Game.BagSlotsWhere}; other players {Game.OtherPlayers()}; name tags {NameTags.Summary()}; failures: {Log.FailureSummary()}");
         }
     }
 
