@@ -22,6 +22,10 @@ namespace Stats
         /// <summary>One value per <see cref="Col"/>, <see cref="Unknown"/> when the game does not share it yet.</summary>
         public readonly int[] V = new int[ColCount];
         public readonly bool[] Lead = new bool[ColCount];
+        /// <summary>Where each value came from (<see cref="Src"/>), for the log.</summary>
+        public readonly Src[] S = new Src[ColCount];
+        /// <summary>The row shows numbers that player's own Stats shared (share = on).</summary>
+        public bool Shared;
         // Sources, for the log.
         public int HookKills, ScoreKills = Unknown, ScoreDeaths = Unknown, TrackingKills = Unknown;
         public int Rank;
@@ -40,8 +44,10 @@ namespace Stats
     ///   and deaths (<c>PlayerScoreSystem</c>) for the log.
     /// - Other players' damage, headshots, accuracy, revives, harvest and frozen: the game sends
     ///   them only when the session ends (<c>ClientSessionGameSystem.playerSessionDataByPawn</c>,
-    ///   filled from <c>EndScreenSessionResultsNetworkMessage</c>). Until then they show as "-";
-    ///   once they arrive the row switches to them and is marked final.
+    ///   filled from <c>EndScreenSessionResultsNetworkMessage</c>). Before that, a player whose
+    ///   own Stats shares its counters (<see cref="Share"/>, matched by the entity id in the
+    ///   packet, as the kills are) shows those, live, while they are fresh; anyone else shows "-".
+    ///   The end-screen results win once they arrive, and the row is marked final.
     /// </summary>
     public static class Board
     {
@@ -61,6 +67,11 @@ namespace Stats
 
         public static bool Final { get; private set; }
         public static int Version { get; private set; }
+
+        /// <summary>Your entity id, 0 while unknown.</summary>
+        public static uint LocalId { get; private set; }
+        private static Row _local;
+        private static bool _localExact;
 
         // ------------------------------------------------------------------ refresh
 
@@ -103,6 +114,8 @@ namespace Stats
             if (!newMission) return;
             KillsById.Clear(); KillBones.Clear(); LastDeath.Clear(); ByPawn.Clear(); Rows.Clear();
             _deaths = _duplicates = 0; Final = false; _endLogs = 0; _wasEnded = false;
+            _local = null; _localExact = false; LocalId = 0;
+            Share.OnNewMission();
             Log.Headline("new mission: the table starts from zero");
         }
 
@@ -173,14 +186,19 @@ namespace Stats
         {
             Row me = null;
             foreach (var r in Rows) if (r.Local) me = r;
+            _local = me;
+            _localExact = false;
+            LocalId = me != null && me.IdKnown ? me.Id : 0;
             if (me == null) return;
             me.HookKills = me.IdKnown && KillsById.TryGetValue(me.Id, out var hk) ? hk : 0;
             me.V[(int)Col.Downs] = me.Downs;
+            me.S[(int)Col.Downs] = Src.Counted;
             ReadScore(me);
             if (!Tracker.Read(Game.Tracking))
             {
                 // No tracking module: fall back to what is known for everyone.
                 me.V[(int)Col.Kills] = KillHook.Installed ? me.HookKills : Row.Unknown;
+                me.S[(int)Col.Kills] = KillHook.Installed ? Src.Counted : Src.None;
                 return;
             }
             me.TrackingKills = Tracker.Kills;
@@ -191,7 +209,31 @@ namespace Stats
             me.V[(int)Col.Revives] = Tracker.Revives;
             me.V[(int)Col.Harvest] = Tracker.Harvest;
             me.V[(int)Col.Frozen] = Tracker.Frozen;
+            for (var c = 0; c < Row.ColCount; c++) if (c != (int)Col.Downs) me.S[c] = me.V[c] == Row.Unknown ? Src.None : Src.Own;
             me.Final = Final;
+            _localExact = true;
+        }
+
+        /// <summary>
+        /// Your own numbers for <see cref="Share"/>: only when they are the exact ones (your tracking
+        /// module was read at the last refresh) and your entity id is known.
+        /// </summary>
+        public static bool TryLocalPayload(bool ended, out ShareWire.Payload p)
+        {
+            p = default;
+            var me = _local;
+            if (me == null || !_localExact || !me.IdKnown || me.Id == 0) return false;
+            p.Ended = ended;
+            p.EntityId = me.Id;
+            p.Kills = Math.Max(0, me.V[(int)Col.Kills]);
+            p.Damage = Math.Max(0, me.V[(int)Col.Damage]);
+            p.Headshots = Math.Max(0, me.V[(int)Col.Headshots]);
+            p.Revives = Math.Max(0, me.V[(int)Col.Revives]);
+            p.Harvest = Math.Max(0, me.V[(int)Col.Harvest]);
+            p.Frozen = Math.Max(0, me.V[(int)Col.Frozen]);
+            p.Downs = Math.Max(0, me.Downs);
+            p.Accuracy = me.V[(int)Col.Accuracy];
+            return true;
         }
 
         private static void ReadOthers()
@@ -204,11 +246,32 @@ namespace Stats
                 r.HookKills = r.IdKnown && KillsById.TryGetValue(r.Id, out var hk) ? hk : 0;
                 ReadScore(r);
                 r.V[(int)Col.Downs] = r.Downs;
-                if (results != null && results.Count > 0 && TryFinal(results, r)) continue;
+                r.S[(int)Col.Downs] = Src.Counted;
+                if (results != null && results.Count > 0 && TryFinal(results, r)) { SetShared(r, false, "the end-screen results replace them"); continue; }
                 r.Final = false;
+                // The end screen is not in: what that player's own Stats shares, while it is fresh.
+                if (Settings.Current.Share && r.IdKnown && Share.Book.TryGet(r.Id, Clock.Now, out var shared))
+                {
+                    ShareBook.Merge(shared, r.V, r.S);
+                    SetShared(r, true, "");
+                    continue;
+                }
+                SetShared(r, false, Settings.Current.Share ? "nothing fresh from their Stats" : "share = off");
                 r.V[(int)Col.Kills] = KillHook.Installed ? r.HookKills : Row.Unknown;
-                r.V[(int)Col.Damage] = r.V[(int)Col.Headshots] = r.V[(int)Col.Accuracy] = r.V[(int)Col.Revives] = r.V[(int)Col.Harvest] = r.V[(int)Col.Frozen] = Row.Unknown;
+                r.S[(int)Col.Kills] = KillHook.Installed ? Src.Counted : Src.None;
+                foreach (var c in Pending) { r.V[(int)c] = Row.Unknown; r.S[(int)c] = Src.None; }
             }
+        }
+
+        private static readonly Col[] Pending = { Col.Damage, Col.Headshots, Col.Accuracy, Col.Revives, Col.Harvest, Col.Frozen };
+
+        private static void SetShared(Row r, bool on, string why)
+        {
+            if (r.Shared == on) return;
+            r.Shared = on;
+            Log.Line(on
+                ? $"player `{Shown(r)}`: their Stats shares their own numbers; the row shows them live"
+                : $"player `{Shown(r)}`: shared numbers no longer used ({why})");
         }
 
         private static bool TryFinal(Il2CppSystem.Collections.Generic.Dictionary<Entity, EndScreenSessionResults> results, Row r)
@@ -220,6 +283,7 @@ namespace Stats
                 if (e == null) return false;
                 var wasFinal = r.Final;
                 r.Final = true;
+                for (var c = 0; c < Row.ColCount; c++) if (c != (int)Col.Downs) r.S[c] = Src.EndScreen;
                 r.V[(int)Col.Kills] = e.TotalKills;
                 r.V[(int)Col.Damage] = e.DamageDealt;
                 r.V[(int)Col.Headshots] = e.Headshots;
@@ -318,7 +382,7 @@ namespace Stats
                     sb.Append("</color>");
                 }
             }
-            if (anyPending && !Final) { sb.Append('\n'); sb.Append("<color=").Append(Dim).Append(">- : others send these at the end</color>"); }
+            if (anyPending && !Final) { sb.Append('\n'); sb.Append("<color=").Append(Dim).Append(">- : sent at the end (no Stats share)</color>"); }
             if (tmp) { sb.Append("</mspace>"); if (background) sb.Append("</mark>"); }
         }
 
@@ -364,6 +428,14 @@ namespace Stats
             return sb.ToString().Trim();
         }
 
+        private static string Sources(Row r)
+        {
+            var sb = new StringBuilder(Row.ColCount);
+            for (var c = 0; c < Row.ColCount; c++)
+                sb.Append(r.S[c] switch { Src.Own => 'o', Src.Counted => 'c', Src.Shared => 's', Src.EndScreen => 'e', _ => '-' });
+            return sb.ToString();
+        }
+
         private static string Num(int v) => v == Row.Unknown ? "-" : v.ToString(CultureInfo.InvariantCulture);
 
         // ------------------------------------------------------------------ the dump
@@ -378,18 +450,26 @@ namespace Stats
                 Log.Raw($"- place: {(Game.InHub ? "hub" : Game.SessionKnown ? $"session {Game.SessionState}" : "no session system")}; game: {Game.State}; mission: {Game.InMission}; final: {Final}", console);
                 Log.Raw($"- kill hook: {KillHook.State}; deaths heard {KillHook.Heard}, counted {_deaths}, repeats ignored {_duplicates}, other callers {KillHook.Foreign}, dropped {KillHook.Dropped}, errors {KillHook.Errors}", console);
                 Log.Raw($"- panel: {Panel.State}; anchor: {Anchor.State}", console);
+                Log.Raw($"- share: {Share.Describe()}", console);
                 Log.Raw("", console);
-                Log.Raw("| rank | player | kills | damage | headshots | accuracy | revives | harvest | downs | frozen | id | kills from events | server kills/deaths | tracking kills | final |", console);
-                Log.Raw("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|", console);
+                Log.Raw("| rank | player | kills | damage | headshots | accuracy | revives | harvest | downs | frozen | id | kills from events | server kills/deaths | tracking kills | final | sources |", console);
+                Log.Raw("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|", console);
                 foreach (var r in Rows)
                 {
                     var sb = new StringBuilder();
                     sb.Append($"| {r.Rank} | {Shown(r)}{(r.Local ? " (you)" : "")} |");
                     for (var c = 0; c < Row.ColCount; c++) sb.Append($" {Num(r.V[c])}{(r.Lead[c] ? " *" : "")} |");
-                    sb.Append($" {(r.IdKnown ? r.Id.ToString(CultureInfo.InvariantCulture) : "?")} | {r.HookKills} | {Num(r.ScoreKills)}/{Num(r.ScoreDeaths)} | {Num(r.TrackingKills)} | {(r.Final ? "yes" : "no")} |");
+                    sb.Append($" {(r.IdKnown ? r.Id.ToString(CultureInfo.InvariantCulture) : "?")} | {r.HookKills} | {Num(r.ScoreKills)}/{Num(r.ScoreDeaths)} | {Num(r.TrackingKills)} | {(r.Final ? "yes" : "no")} | {Sources(r)} |");
                     Log.Raw(sb.ToString(), console);
                 }
-                Log.Raw("(* = the leader for that stat, yellow on the panel)", console);
+                Log.Raw("(* = the leader for that stat, yellow on the panel. Sources, per column from kills to frozen: o your own counters, c counted on this PC, s shared by that player's Stats, e the end screen, - nothing)", console);
+                foreach (var kv in Share.Book.Entries)
+                {
+                    var p = kv.Value.P;
+                    string who = "no table row";
+                    foreach (var r in Rows) if (r.IdKnown && r.Id == kv.Key) who = Shown(r);
+                    Log.Raw($"- shared by {Share.Tag(kv.Value.Host)} for entity id {kv.Key} ({who}): {Clock.Now - kv.Value.At:0.0} s ago, packet {p.Seq}{(p.Ended ? " (final)" : "")}, {kv.Value.Packets} kept: kills {p.Kills}, damage {p.Damage}, headshots {p.Headshots}, accuracy {(p.Accuracy < 0 ? "-" : p.Accuracy + "%")}, revives {p.Revives}, harvest {p.Harvest}, frozen {p.Frozen}, downs {p.Downs}", console);
+                }
                 if (KillsById.Count > 0)
                 {
                     var sb = new StringBuilder("- kills by killer entity id: ");

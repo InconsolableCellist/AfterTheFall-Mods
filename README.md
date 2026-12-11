@@ -6,7 +6,7 @@ Mods for **After the Fall**, the co-op VR zombie shooter by Vertigo Games, on St
 
 **LaserBeam** adds a soft beam of light from a gun's laser attachment to the laser dot, which scatters in haze, fog and smoke. Only you see it.
 
-**Stats** shows the end-of-mission stats live, on a small panel on your forearm: every player in rank order, with the leader of each stat in yellow. Only you see it.
+**Stats** shows the end-of-mission stats live, on a small panel on your forearm: every player in rank order, with the leader of each stat in yellow. Only you see it. Players who all have CustomAvatars and Stats share their numbers, so every column is live for them.
 
 **StayPutVR** connects the game to the [StayPutVR](https://github.com/InconsolableCellist/StayPutVR) app. A zombie hit fires your shock device, a syringe heal vibrates it, and players who both allow it can bite each other.
 
@@ -33,7 +33,7 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 |---|---|---|
 | [CustomAvatars](src/CustomAvatars/README.md) | 0.9.3 | Only to see your avatar. Players without it see your normal body |
 | [LaserBeam](src/LaserBeam/README.md) | 0.2.0 | No |
-| [Stats](src/Stats/README.md) | 0.1.1 | No |
+| [Stats](src/Stats/README.md) | 0.2.0 | No. To see each other's full rows live, everyone needs CustomAvatars and Stats |
 | [StayPutVR](src/StayPutVR/README.md) | 0.1.0 | Only for biting, which also needs CustomAvatars |
 
 Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. Stats has had one co-op mission.

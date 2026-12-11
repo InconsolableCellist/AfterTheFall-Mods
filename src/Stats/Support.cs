@@ -160,9 +160,6 @@ namespace Stats
     public enum ShowMode { Glance, Always }
     public enum Face { Back, Inside }
 
-    /// <summary>The columns the panel can show, in the order the settings name them.</summary>
-    public enum Col { Kills, Damage, Headshots, Accuracy, Revives, Harvest, Downs, Frozen }
-
     /// <summary>One snapshot of UserData\Stats\settings.txt.</summary>
     public sealed class Settings
     {
@@ -190,6 +187,7 @@ namespace Stats
         public float Refresh = 0.5f;
         public Col[] Columns = { Col.Kills, Col.Damage, Col.Headshots, Col.Accuracy, Col.Revives, Col.Downs };
         public bool OthersKills = true;
+        public bool Share = true;
         public string Renderer = "auto";
         public string Font = "auto";
         public bool Background = true;
@@ -224,6 +222,7 @@ namespace Stats
             ("refresh", "0.5", "seconds between updates of the numbers, 0.25 to 5."),
             ("stats", "kills, damage, headshots, accuracy, revives, downs", "the columns, in order. Any of: kills, damage, headshots, accuracy, revives, harvest, downs, frozen."),
             ("others_kills", "on", "on or off. On counts other players' kills live from the game's enemy death events (one read-only Harmony patch). Off leaves the patch out."),
+            ("share", "on", "on or off. On sends your own end-screen counters to the other players' Stats every 3 s, and shows theirs live in their rows. Needs CustomAvatars 0.9.1 or newer on every player in the session (it carries the numbers) and Stats on each player who shares; others keep kills and downs only until the end screen. Off sends nothing and ignores what arrives."),
             ("renderer", "auto", "auto, tmp or textmesh. auto uses the game's TextMeshPro and falls back to Unity's TextMesh."),
             ("font", "auto", "auto, or part of the name of a font the game has loaded (the log lists them)."),
             ("background", "on", "on or off: a dark backing behind the text (TextMeshPro only)."),
@@ -308,6 +307,7 @@ namespace Stats
                     case "refresh": s.Refresh = Num(val, 0.5f, 0.25f, 5f, key, problems); break;
                     case "stats": s.Columns = ParseColumns(val, problems); break;
                     case "others_kills": s.OthersKills = Bool(val, true, key, problems); break;
+                    case "share": s.Share = Bool(val, true, key, problems); break;
                     case "renderer":
                         var r = val.ToLowerInvariant();
                         if (r == "auto" || r == "tmp" || r == "textmesh") s.Renderer = r; else problems.Add($"`renderer`: `{val}` is not auto, tmp or textmesh");
@@ -330,9 +330,9 @@ namespace Stats
             var cols = new StringBuilder();
             foreach (var c in s.Columns) cols.Append(cols.Length > 0 ? " " : "").Append(c.ToString().ToLowerInvariant());
             summary = string.Format(CultureInfo.InvariantCulture,
-                "enabled {0}, show_in_hub {1}, arm {2}, show {3} ({4:0} deg), face {5}, along {6:0.#} cm, lift {7:0.#} cm, face_eye {23:0.##}, toward_eye {24:0.#} cm, offset {8:0.#},{9:0.#},{10:0.#} cm, tilt {11:0} roll {12:0} turn {13:0}, forearm_pitch {14:0}, scale {15:0.##}, refresh {16:0.##} s, stats [{17}], others_kills {18}, renderer {19}, font `{20}`, background {21}, dump_key {22}",
+                "enabled {0}, show_in_hub {1}, arm {2}, show {3} ({4:0} deg), face {5}, along {6:0.#} cm, lift {7:0.#} cm, face_eye {23:0.##}, toward_eye {24:0.#} cm, offset {8:0.#},{9:0.#},{10:0.#} cm, tilt {11:0} roll {12:0} turn {13:0}, forearm_pitch {14:0}, scale {15:0.##}, refresh {16:0.##} s, stats [{17}], others_kills {18}, renderer {19}, font `{20}`, background {21}, dump_key {22}, share {25}",
                 s.Enabled ? "on" : "off", s.ShowInHub ? "on" : "off", s.Arm, s.Show, s.GlanceAngle, s.Face, s.Along * 100f, s.Lift * 100f, s.OffX * 100f, s.OffY * 100f, s.OffZ * 100f,
-                s.Tilt, s.Roll, s.Turn, s.ForearmPitch, s.Scale, s.Refresh, cols, s.OthersKills ? "on" : "off", s.Renderer, s.Font, s.Background ? "on" : "off", s.DumpKeyName, s.FaceEye, s.TowardEye * 100f);
+                s.Tilt, s.Roll, s.Turn, s.ForearmPitch, s.Scale, s.Refresh, cols, s.OthersKills ? "on" : "off", s.Renderer, s.Font, s.Background ? "on" : "off", s.DumpKeyName, s.FaceEye, s.TowardEye * 100f, s.Share ? "on" : "off");
             if (problems.Count > 0) summary += "; problems: " + string.Join("; ", problems);
             return s;
         }

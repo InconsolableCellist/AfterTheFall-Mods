@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using MelonLoader;
 using Stats;
 
-[assembly: MelonInfo(typeof(Core), "Stats", "0.1.1", "Foxipso")]
+[assembly: MelonInfo(typeof(Core), "Stats", "0.2.0", "Foxipso")]
 [assembly: MelonGame("Vertigo Games", "AfterTheFall")]
 
 namespace Stats
@@ -18,22 +18,25 @@ namespace Stats
     ///  - everyone's kills live, from the enemy death events every client receives (<see cref="KillHook"/>),
     ///    and everyone's downs from their health modules;
     ///  - other players' damage, headshots, accuracy, revives, harvest and frozen only at the end,
-    ///    when the game itself sends them for the end screen.
+    ///    when the game itself sends them for the end screen, unless that player runs Stats too:
+    ///    then their own Stats shares them live (<see cref="Share"/>, share = on, over
+    ///    CustomAvatars' extension channel).
     ///
-    /// Local and read-only: nothing is sent, no game value is written. One Harmony postfix that only
-    /// copies three numbers. Every entry point catches its own exceptions; nothing goes to Unity's
-    /// log. The log is UserData\Stats\log.md; the settings are UserData\Stats\settings.txt.
+    /// Read-only: no game value is written. The only thing sent is your own counters, to the other
+    /// Stats players, and only with share = on and CustomAvatars installed. One Harmony postfix that
+    /// only copies three numbers. Every entry point catches its own exceptions; nothing goes to
+    /// Unity's log. The log is UserData\Stats\log.md; the settings are UserData\Stats\settings.txt.
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.1.1";
+        public const string Version = "0.2.0";
         public static MelonLogger.Instance Logger;
 
         public override void OnInitializeMelon()
         {
             Logger = LoggerInstance;
             Log.Open();
-            Log.Headline($"Stats {Version}: the end-of-mission stats, live, on a panel on your forearm. Local and read-only: nothing is sent and no game value changes.");
+            Log.Headline($"Stats {Version}: the end-of-mission stats, live, on a panel on your forearm. Read-only: no game value changes; with share = on your own counters go to the other Stats players over CustomAvatars.");
             Log.Line($"files: settings `{Settings.FilePath}`, log `{Log.FilePath}`");
             Settings.Poll(true);
             Log.Headline($"Press {Settings.Current.DumpKeyName} (game window in front) to write the current table and every raw counter to this console and the log.");
@@ -60,6 +63,7 @@ namespace Stats
                 Settings.Poll();
                 Game.Tick(now);
                 Board.Tick(now);
+                Share.Tick(now);
                 if (Keys.Pressed(Settings.Current.DumpKey)) Board.Dump($"{Settings.Current.DumpKeyName} pressed", true);
             }
             catch (Exception e) { Log.Fail("OnUpdate", e); }
@@ -80,6 +84,7 @@ namespace Stats
         {
             try { Board.Dump("at quit", false); } catch { }
             Log.Line($"failures this run: {Log.FailureSummary()}");
+            Share.Unhook();
             Guard.Disarm("clean quit");
             Log.Close();
         }
