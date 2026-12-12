@@ -239,6 +239,8 @@ namespace Backpack
         /// <summary>At most this many icons per name tag; more are a "+N".</summary>
         public int NameTagIcons = 4;
         public bool MissionEndFloppies = true;
+        /// <summary>FMOD event path played when an item goes in, or null for none (<see cref="Plan.StoreSound"/>).</summary>
+        public string StoreSound = Plan.DefaultStoreSound;
         public bool Keys = true;
         public bool Verbose = false;
 
@@ -260,6 +262,7 @@ namespace Backpack
             ("grip_retrieve", "on", "on or off. Gripping with an empty hand in the zone takes the top item out."),
             ("haptics", "on", "on or off. A pulse when a hand enters the zone, and when an item goes in or comes out."),
             ("haptic_strength", "0.6", "0 to 1."),
+            ("store_sound", "on", "on, off, or one of the game's FMOD event paths (event:/...). The sound when an item goes in. on: " + Plan.DefaultStoreSound + ", the sound an item makes when it lands in a slot or your hand."),
             ("indicator", "on", "on or off. A small dot at your hand while it is in the zone: green when the held item can go in, blue when the backpack has something to take out, red when it is full or the item is not accepted, grey when there is nothing to do."),
             ("mission_end_floppies", "on", "on or off. When a mission ends, move floppy disks from the backpack into your empty wrist and hand slots, so the game counts them. The game counts only floppies in your slots."),
             ("keys", "on", "on or off. F5 logs the backpack, F6 stores what your right hand (else left) holds, F7 puts the top item in your right hand (else left). Desktop tests; the zone is not needed."),
@@ -333,6 +336,10 @@ namespace Backpack
                     case "grip_retrieve": s.GripRetrieve = Bool(val, true, key, problems); break;
                     case "haptics": s.Haptics = Bool(val, true, key, problems); break;
                     case "haptic_strength": s.HapticStrength = Num(val, 0.6f, 0f, 1f, key, problems); break;
+                    case "store_sound":
+                        s.StoreSound = Plan.StoreSound(val, out var soundProblem);
+                        if (soundProblem != null) problems.Add(soundProblem);
+                        break;
                     case "indicator": s.Indicator = Bool(val, true, key, problems); break;
                     case "coop": break;   // 0.1.x only: stored items were loose items to other players then. 0.2.0 keeps them in your own slots.
                     case "name_tags": s.NameTags = Bool(val, true, key, problems); break;
@@ -350,9 +357,9 @@ namespace Backpack
             if (missing.Length > 0) { Log.Line("settings: added the keys this version knows and the file lacked, with their defaults; existing values unchanged"); File.AppendAllText(FilePath, missing.ToString()); _stamp = File.GetLastWriteTimeUtc(FilePath); }
 
             summary = string.Format(CultureInfo.InvariantCulture,
-                "enabled {0}, capacity {1}, accept {2}, zone radius {3:0} cm at {4:0} cm up, {5:0} cm back, {6:0} cm right; grip_retrieve {7}, haptics {8} ({9:0.##}), indicator {10}, mission_end_floppies {11}, keys {12}, log_verbose {13}, name_tags {14} ({15} icons)",
+                "enabled {0}, capacity {1}, accept {2}, zone radius {3:0} cm at {4:0} cm up, {5:0} cm back, {6:0} cm right; grip_retrieve {7}, haptics {8} ({9:0.##}), indicator {10}, mission_end_floppies {11}, keys {12}, log_verbose {13}, name_tags {14} ({15} icons), store_sound {16}",
                 On(s.Enabled), s.Capacity, s.Accept, s.ZoneRadius * 100f, s.ZoneUp * 100f, s.ZoneBack * 100f, s.ZoneRight * 100f,
-                On(s.GripRetrieve), On(s.Haptics), s.HapticStrength, On(s.Indicator), On(s.MissionEndFloppies), On(s.Keys), On(s.Verbose), On(s.NameTags), s.NameTagIcons);
+                On(s.GripRetrieve), On(s.Haptics), s.HapticStrength, On(s.Indicator), On(s.MissionEndFloppies), On(s.Keys), On(s.Verbose), On(s.NameTags), s.NameTagIcons, s.StoreSound ?? "off");
             if (problems.Count > 0) summary += "; problems: " + string.Join("; ", problems);
             return s;
         }

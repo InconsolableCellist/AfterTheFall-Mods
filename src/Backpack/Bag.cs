@@ -24,8 +24,13 @@ namespace Backpack
     /// 0.1.x let the game drop the item and hid it on this PC only, so other players saw it on
     /// the floor and could take it, and LootBeam kept marking it as a dropped item.
     ///
-    /// Taking an item out unhides the slot and inserts the item into the hand slot with the same
-    /// game call, as a draw from a holster or the wheel would.
+    /// Taking an item out unhides the slot and moves the item into the hand slot with the game's
+    /// slot-to-slot move, InteractableSlot.SwapWithSlot (0.2.1; see <see cref="Plan.RouteOut"/>).
+    ///
+    /// 0.2.1: the game itself moves items out of the selection wheel's single-hand slots into
+    /// the holster container, wrists included, the frame after one goes in
+    /// (ClientPlayerEquipment.UpdateWristSlotState). A prefix (<see cref="Patches"/>) stops that
+    /// for backpack slots, so a stored item never reaches a wrist.
     /// </summary>
     public static class Bag
     {
@@ -47,6 +52,33 @@ namespace Backpack
 
         private static readonly List<Stored> Stack = new List<Stored>();
         public static int Count => Stack.Count;
+
+        /// <summary>The backpack slot an insert is going into right now, or zero.</summary>
+        private static IntPtr _claimed;
+        private static int _movesBlocked;
+
+        /// <summary>
+        /// True when <paramref name="slot"/> is a backpack slot holding (or about to hold) a stored
+        /// item. Asked by the prefix on ClientPlayerEquipment.MoveItemsFromSlotToContainer.
+        /// </summary>
+        public static bool Keeps(SnowbreedInteractableHandleSlot slot)
+        {
+            if (!Game.Alive(slot)) return false;
+            var p = slot.Pointer;
+            if (p == _claimed) return true;
+            foreach (var e in Stack) if (Game.Alive(e.Slot) && e.Slot.Pointer == p) return true;
+            return false;
+        }
+
+        /// <summary>Called by the prefix each time it stops the game's move of a slot's item.</summary>
+        public static void NoteBlockedMove(SnowbreedInteractableHandleSlot slot, bool mine)
+        {
+            _movesBlocked++;
+            if (_movesBlocked > 5 && !Settings.Current.Verbose) return;
+            string what = "?";
+            try { var hd = slot.Interactable?.TryCast<SnowbreedInteractableHandle>(); what = Describe(Game.InteractorOf(hd)?.Item); } catch { }
+            Log.Line($"slot guard: kept {what} in {(mine ? "your backpack slot" : "another player's hidden slot")} ({Game.TypeName(slot)}); the game wanted to move it into the active inventory container (your wrist or holster){(_movesBlocked == 5 ? ". Later ones are logged only with log_verbose on." : "")}");
+        }
 
         private static int _frame;
         private static double _nextCheck, _nextStatus = 60.0;
@@ -155,6 +187,8 @@ namespace Backpack
             if (handle.IsInsertedIntoSlot) { Log.Line($"store: {name} went into a game slot when released ({SlotName(handle)}); left there"); return false; }
             if (HeldBySomeone(item, out var holder)) { Log.Line($"store: {name} is still held ({holder}); not stored"); return false; }
             if (!Accepts(item, out var reason)) return Refuse(h, why, name, reason);
+            var blocked = Plan.StoreBlocked(Patches.MoveGuardInstalled);
+            if (blocked != null) return Refuse(h, why, name, blocked);
             if (Game.BagSlots.Count == 0) return Refuse(h, why, name, $"there are no backpack slots ({Game.BagSlotsWhere})");
             if (Stack.Count >= Capacity) return Refuse(h, why, name, $"the backpack is full ({Stack.Count}/{Capacity})");
             foreach (var e in Stack) if (e.ItemPtr == item.Pointer) { Log.Line($"store: {name} is already in the backpack"); return false; }
@@ -177,7 +211,13 @@ namespace Backpack
                 try { takes = slot.CanAcceptInteractable(handle); }
                 catch (Exception e) { Log.Fail("asking a backpack slot whether it takes an item", e); takes = false; }
                 if (!takes) { tried.Append(tried.Length > 0 ? ", " : "").Append($"slot {i + 1} ({Game.TypeName(slot)}) does not take it"); continue; }
-                if (!Insert(entry, slot, $"backpack slot {i + 1}"))
+                // Claimed before the insert: the game's move out of this slot is blocked from the
+                // moment the item lands, whatever runs in between (Patches.MovePrefix asks Keeps).
+                _claimed = slot.Pointer;
+                bool inserted;
+                try { inserted = Insert(entry, slot, $"backpack slot {i + 1}"); }
+                finally { _claimed = IntPtr.Zero; }
+                if (!inserted)
                 {
                     tried.Append(tried.Length > 0 ? ", " : "").Append($"slot {i + 1} refused the insert");
                     if (handle.IsInsertedIntoSlot) break;   // it went somewhere else; nothing more to try
@@ -188,6 +228,7 @@ namespace Backpack
                 Stack.Add(entry);
                 _stored++;
                 Game.Pulse(h, 0.08f, 0.9f);
+                Sound.Store(h.Position);
                 Log.Headline($"stored ({why}, {h.Name} hand): {name} in backpack slot {i + 1} ({Game.TypeName(slot)}). The backpack holds {Stack.Count}/{Capacity}: {Contents()}");
                 return true;
             }
@@ -254,6 +295,34 @@ namespace Backpack
             }
             catch (Exception ex) { Log.Fail($"inserting an item into the {slotName}", ex); return false; }
             finally { Guard.Leave("insert an item into a slot"); }
+        }
+
+        /// <summary>
+        /// Moves a stored item from its backpack slot into an empty <paramref name="target"/> slot
+        /// (a hand, or a wrist at mission end), checked afterwards. The item is in a slot, so the
+        /// game's insert would refuse it (<see cref="Plan.RouteOut"/>); the move is the game's
+        /// InteractableSlot.SwapWithSlot, which removes it from the backpack slot and inserts it
+        /// into the target in one networked step, as the game's own containers do.
+        /// </summary>
+        private static bool MoveOut(Stored e, SnowbreedInteractableHandleSlot target, string slotName)
+        {
+            bool inSlot;
+            try { inSlot = e.Handle.IsInsertedIntoSlot; } catch { inSlot = true; }
+            if (Plan.RouteOut(inSlot) == Plan.MoveRoute.Insert) return Insert(e, target, slotName);   // not in a slot after all (the game took it out): a plain insert
+            if (!Game.Alive(target) || !Game.Alive(e.Slot)) return false;
+            if (!Guard.Enter("move an item out of a backpack slot")) return false;
+            try
+            {
+                bool can;
+                try { can = target.CanSwapWithSlot(e.Slot); }
+                catch (Exception ex) { Log.Fail("InteractableSlot.CanSwapWithSlot", ex); can = false; }
+                var ok = can && target.SwapWithSlot(e.Slot);
+                var there = IsIn(e.Handle, target);
+                if (!there) Log.Line($"move: {e.Name} into the {slotName}: CanSwapWithSlot {can}, SwapWithSlot {(can ? ok.ToString() : "not called")}, the item is {(e.Handle.IsInsertedIntoSlot ? "in " + SlotName(e.Handle) : "in no slot")}");
+                return there;
+            }
+            catch (Exception ex) { Log.Fail($"moving an item into the {slotName}", ex); return false; }
+            finally { Guard.Leave("move an item out of a backpack slot"); }
         }
 
         private static bool IsIn(SnowbreedInteractableHandle handle, SnowbreedInteractableHandleSlot slot)
@@ -388,7 +457,7 @@ namespace Backpack
 
         // ---------------------------------------------------------------- retrieve
 
-        /// <summary>Takes the top item out into the hand, through the game's own slot insert.</summary>
+        /// <summary>Takes the top item out into the hand, through the game's own slot-to-slot move.</summary>
         public static bool Retrieve(Game.HandState h, string why)
         {
             if (Stack.Count == 0) { Log.Line($"retrieve ({why}, {h.Name} hand): the backpack is empty"); Game.Pulse(h, 0.02f, 0.25f); return false; }
@@ -400,14 +469,14 @@ namespace Backpack
 
         /// <summary>
         /// Shows the item and moves it from its backpack slot into <paramref name="slot"/> with the
-        /// game's insert. On a refusal it goes back on the stack, hidden again, if it is still in
-        /// its backpack slot.
+        /// game's slot swap (<see cref="MoveOut"/>). On a refusal it goes back on the stack, hidden
+        /// again, if it is still in its backpack slot.
         /// </summary>
         private static bool InsertInto(Stored e, SnowbreedInteractableHandleSlot slot, string slotName, string why, Game.HandState pulse)
         {
             if (!Game.Alive(e.Item) || !Game.Alive(e.Interactor)) { _lost++; Log.Headline($"retrieve ({why}): {e.Name} is gone (the game destroyed it); removed from the backpack"); return false; }
             ShowInSlot(e);
-            if (!Insert(e, slot, $"{slotName} slot"))
+            if (!MoveOut(e, slot, $"{slotName} slot"))
             {
                 if (IsIn(e.Handle, e.Slot))
                 {

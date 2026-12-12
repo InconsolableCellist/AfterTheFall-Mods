@@ -58,6 +58,30 @@ class Tests
         Near(a + b, 0f, "four icons and a label are symmetric about the centre");
         Near(Plan.IconX(1, 4, false, 0.045f, 0.008f) - Plan.IconX(0, 4, false, 0.045f, 0.008f), 0.053f, "icons are one size plus one gap apart");
 
+        // 0.2.1, bug 3: the game's wheel-to-holster move (UpdateWristSlotState) put stored items on a wrist.
+        Say(Plan.BlockContainerMove(true, false, true), "the game may not move a backpack item out of its slot");
+        Say(Plan.BlockContainerMove(true, false, false), "a backpack item stays even if the game showed it again");
+        Say(!Plan.BlockContainerMove(false, false, false), "your own slots without backpack items move as in the game");
+        Say(!Plan.BlockContainerMove(false, false, true), "your own hidden items the backpack does not know (wheel items) move as in the game");
+        Say(Plan.BlockContainerMove(false, true, true), "another player's hidden items (their backpack) are not moved by this PC");
+        Say(!Plan.BlockContainerMove(false, true, false), "another player's visible items move as in the game");
+        Say(Plan.StoreBlocked(true) == null, "with the slot guard installed, storing is allowed");
+        Say(Plan.StoreBlocked(false) != null && Plan.StoreBlocked(false).Contains("wrist"), "without the slot guard, nothing is stored, and the reason names the wrist");
+
+        // 0.2.1, bug 1: a stored item is in a slot, and the game's insert refuses items in a slot.
+        Say(Plan.RouteOut(true) == Plan.MoveRoute.Swap, "an item in a backpack slot leaves by a slot swap");
+        Say(Plan.RouteOut(false) == Plan.MoveRoute.Insert, "a loose item goes in by the game's insert");
+
+        // 0.2.1, bug 2: the store sound setting.
+        Say(Plan.StoreSound("", out var p1) == Plan.DefaultStoreSound && p1 == null, "store_sound empty: the default sound");
+        Say(Plan.StoreSound("on", out _) == Plan.DefaultStoreSound, "store_sound on: the default sound");
+        Say(Plan.StoreSound("off", out var p2) == null && p2 == null, "store_sound off: silence, no problem reported");
+        Say(Plan.StoreSound("NONE", out _) == null, "store_sound none (any case): silence");
+        Say(Plan.StoreSound(" event:/ATF_PC/UI/UI_Gameplay_loot_pickup ", out var p3) == "event:/ATF_PC/UI/UI_Gameplay_loot_pickup" && p3 == null, "store_sound with an event path: that path, trimmed");
+        Say(Plan.StoreSound("beep", out var p4) == Plan.DefaultStoreSound && p4 != null, "store_sound nonsense: the default, and a problem");
+        Say(Plan.StoreSound("event:/", out var p5) == Plan.DefaultStoreSound && p5 != null, "store_sound bare event:/ is refused");
+        Say(Plan.DefaultStoreSound.StartsWith("event:/ATF_PC/"), "the default is one of the game's own FMOD events");
+
         Console.WriteLine(fails == 0 ? "all passed" : $"{fails} FAILED");
         return fails == 0 ? 0 : 1;
     }

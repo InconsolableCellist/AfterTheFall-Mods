@@ -378,5 +378,48 @@ namespace Backpack
             if (found != null) FindCache[typeof(T)] = found;
             return found;
         }
+
+        /// <summary>
+        /// True when <paramref name="eq"/> is known to be another player's equipment: the local
+        /// player's equipment is known and this is not it. False when unknown.
+        /// </summary>
+        public static bool IsRemoteEquipment(ClientPlayerEquipment eq)
+        {
+            if (!Alive(eq)) return false;
+            var mine = Alive(LeftHand.Equipment) ? LeftHand.Equipment : Alive(RightHand.Equipment) ? RightHand.Equipment : null;
+            return mine != null && mine.Pointer != eq.Pointer;
+        }
+    }
+
+    /// <summary>
+    /// The store sound (0.2.1): one of the game's own FMOD events, played once at the hand through
+    /// the game's audio layer (Vertigo.Audio.AudioUtils.PlayOneShotAt with an event path, the
+    /// overload the game has for one-shot sounds). Local only: like the haptic pulse, it is
+    /// feedback for the player who stores.
+    ///
+    /// Which event: the game has no sound of its own for a wrist or holster slot taking an item
+    /// (HolsterHandleSlotAudio has only "failed to insert"; the slot behaviours play none). What
+    /// an item sounds when it lands in a slot or a hand is its grab sound (ItemAudio
+    /// .HandleOnTweenCompletedEvent plays grabbedAudio), Player_pickup_object for most items.
+    /// That is the default; `store_sound` in settings.txt takes any other event path, or off.
+    /// </summary>
+    public static class Sound
+    {
+        private static int _played;
+        private static Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppSystem.Collections.Generic.KeyValuePair<string, float>> NoArgs;
+
+        public static void Store(Vector3 at)
+        {
+            var path = Settings.Current.StoreSound;
+            if (string.IsNullOrEmpty(path)) return;
+            try
+            {
+                // An empty argument array, not null: the game's own callers pass the params array C# makes.
+                NoArgs ??= new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppSystem.Collections.Generic.KeyValuePair<string, float>>(0);
+                Il2CppVertigo.Audio.AudioUtils.PlayOneShotAt(path, at, 1f, null, NoArgs);
+                if (_played++ == 0) Log.Line($"sound: played `{path}` for the first store of this session");
+            }
+            catch (Exception e) { Log.Fail($"playing the store sound `{path}` (AudioUtils.PlayOneShotAt)", e); }
+        }
     }
 }

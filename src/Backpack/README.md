@@ -5,11 +5,11 @@ A backpack behind your head for After the Fall, so floppy disks and other wrist 
 - **Store:** hold an item your wrist slot would take, reach over your shoulder and let go. It goes into the backpack.
 - **Take out:** reach over your shoulder with an empty hand and grip. The last item you stored comes out into that hand. It is a stack: last in, first out.
 
-You feel a short pulse when your hand enters the zone, and a stronger one when an item goes in or comes out. While a hand is in the zone a small dot sits on it. It is green when the held item can go in, blue when there is something to take out, red when the backpack is full or the item isn't accepted, and grey when there is nothing to do.
+You feel a short pulse when your hand enters the zone, and a stronger one when an item goes in or comes out. An item going in also plays a sound (`store_sound`). While a hand is in the zone a small dot sits on it. It is green when the held item can go in, blue when there is something to take out, red when the backpack is full or the item isn't accepted, and grey when there is nothing to do.
 
 Other players' stored items show as small icons just above their name tags, if you have the mod.
 
-Version 0.2.0. Stored items now go into hidden slots of your own inventory, so other players no longer see them on the floor or pick them up, and LootBeam no longer marks them. **0.2.0 has not been played yet**; please run the test plan below. Please read **Limits** before you put mission loot in it.
+Version 0.2.1. Stored items go into hidden slots of your own inventory (since 0.2.0), so other players don't see them on the floor or pick them up, and LootBeam doesn't mark them. 0.2.1 fixes the three bugs of the first 0.2.0 session: items couldn't be taken out, a stored item jumped onto an empty wrist slot, and storing made no sound (see **Fixed in 0.2.1**). **0.2.1 has not been played yet**; please run the test plan below. Please read **Limits** before you put mission loot in it.
 
 ## Install
 
@@ -30,6 +30,7 @@ All settings are in `UserData\Backpack\settings.txt`. Saved changes apply within
 | `zone_right` | 0 | cm to your right. Negative values move it left |
 | `grip_retrieve` | on | Gripping with an empty hand in the zone takes the top item out |
 | `haptics`, `haptic_strength` | on, 0.6 | Pulses through the game's own controller haptics |
+| `store_sound` | on | The sound when an item goes in. `on` is the game's `event:/ATF_PC/Character/Player/Player_pickup_object`, `off` is silence, and any other game FMOD event path (`event:/...`) plays that one instead |
 | `indicator` | on | The dot on your hand |
 | `mission_end_floppies` | on | At the end of a mission, moves floppy disks from the backpack into your empty slots so the game counts them |
 | `keys` | on | Desktop test keys, listed below |
@@ -58,7 +59,9 @@ The game already has a hidden inventory: the **selection wheel**. Its items sit 
 - If you use the holster, the backpack uses the selection wheel's slots.
 - If you use the selection wheel, the backpack uses the holster's slots.
 
-An item goes in with the game's own insert, and then the slot hides it with the game's own hide. Both are slot actions that the game sends to the server and the server sends to everyone, exactly as for the wheel. So on every PC the item is in your slot and hidden, not on the floor. Taking it out unhides the slot and moves the item into your hand with the same insert a holster draw uses.
+An item goes in with the game's own insert, and then the slot hides it with the game's own hide. Both are slot actions that the game sends to the server and the server sends to everyone, exactly as for the wheel. So on every PC the item is in your slot and hidden, not on the floor. Taking it out unhides the slot and moves the item into your hand with the game's slot-to-slot move (`InteractableSlot.SwapWithSlot`), the move the game's own containers use.
+
+The game itself empties some wheel slots: the frame after an item goes into one of the selection wheel's single-hand slots, `ClientPlayerEquipment.UpdateWristSlotState` moves it into the holster container, whose free slots include your wrists. A Harmony prefix on `ClientPlayerEquipment.MoveItemsFromSlotToContainer` (the slot guard) skips that move for backpack slots, so stored items stay where they are. If the slot guard can't be installed (after a game update), the log says `slot guard: OFF` and the mod stores nothing.
 
 The game lets go of the item first (that is how the mod sees that you let go), and the insert follows a frame later. Other players may see it start to fall for as long as the messages take to reach them.
 
@@ -70,11 +73,11 @@ The log's `storage:` line says which slots it uses and how many. The backpack ne
 
 **Floppy disks.** The game counts floppies once, when a mission ends: `SessionTrackingModule.CollectFloppiesOnPlayer` looks at the floppies in your hand and wrist slots and nothing else.
 
-- With `mission_end_floppies = on`, the mod moves floppies from the backpack into your **empty** wrist slots, then your empty hand slots, just before the game counts. These are the equipment's own `Left/RightWristSlot` and `Left/RightHandSlot`, which are the slots the game counts, and the game's `CanAcceptInteractable` decides whether a slot takes the floppy. It uses the game's own insert, so the game counts them as if you had put them there.
+- With `mission_end_floppies = on`, the mod moves floppies from the backpack into your **empty** wrist slots, then your empty hand slots, just before the game counts. These are the equipment's own `Left/RightWristSlot` and `Left/RightHandSlot`, which are the slots the game counts, and the game's `CanAcceptInteractable` decides whether a slot takes the floppy. It uses the game's own slot-to-slot move, so the game counts them as if you had put them there. This is the only time the mod puts anything into a wrist slot.
 - That is at most four floppies, fewer if your slots are full. Any floppies left over stay in the backpack, aren't counted, and are named in the log.
 - The mod never credits a floppy itself. **Before you extract, keep your wrists free, or take the floppies out and hold them.**
 
-**Not every item may fit every slot.** A selection wheel slot takes only some kinds of item (`SelectionWheelHandleSlot` keeps a list of item categories), and a holster slot only some types. The mod tries each free slot and stores the item in the first one that takes it. If none does, the item drops as usual and the log line `store REFUSED ... no backpack slot took it` names each slot's answer. Please send that line if it happens.
+**Not every item may fit every slot.** A selection wheel slot takes only some kinds of item (`SelectionWheelHandleSlot` keeps a list of item categories), and a holster slot only some types. In the session of 2026-12-11 (a holster player, 4 wheel slots), wheel slots 1 and 2 refused floppies, boosters and pipe bombs, and only slots 3 and 4 took them, so the backpack held two wrist items, not four. The mod tries each free slot and stores the item in the first one that takes it. If none does, the item drops as usual and the log line `store REFUSED ... no backpack slot took it` names each slot's answer. Please send that line if it happens.
 
 **Switching between holster and wheel** at the calibration machine makes the game move the items of the old container into the new one, so backpack items would come out into your new holster or wheel. Empty the backpack first.
 
@@ -132,31 +135,39 @@ These findings come from the Il2CppDumper output of the installed build (`dump.c
 - Wrist items in other players' name tags: `PlayerNameViewModule`'s constructor (RVA 0x26B6550) subscribes `HandleOnInteractableInsertedEvent` and `HandleOnInteractableRemovedEvent` to the slot of each `HandBehaviour.grabbableInventorySlotBehaviour` (the wrist), and passes the items to `PlayerNamePlateBehaviour.AddItemToInventory`. `CombinedPlayerNamePlateBehaviour` draws them with two shader properties, `_Inventory1Icon` and `_Inventory2Icon` (static constructor, RVA 0x2855910), from `ClientSnowbreedItem.InventoryIcon`. Two places only, one per wrist, so the backpack draws its own row of the same icons above the plate.
 - A wrist slot is a `SnowbreedGrabReleaseInteractableHandleSlot`; on another player's pawn it is built with `isRemotePlayerSlot`, and its `CanBeTargeted` override keeps other players' hands off it. An item is "on your wrist" for everyone because the slot is yours on the server, not because of anything done to the item.
 
+**Fixed in 0.2.1 (from the first 0.2.0 session, 2026-12-11, and the dump of 2026-12-11).** The mod's log, `MelonLoader\Latest.log` and the game's own `Player.log` of that session show all three.
+
+- **Taking out never worked.** Each grip in the zone logged `insert: ... TryInsertItemIntoSlot returned False, the item is in SelectionWheelHandleSlot`. `SnowbreedThrowableInteractor.TryInsertItemIntoSlot` (RVA 0x24779C0) returns false at once when the item's main handle is already in a slot, and `InteractableSlot.InsertInteractable` (RVA 0xE21860) refuses such a handle too, with the message "interactable is already inserted into a slot. Use SwapWithSlot". A stored item is always in its backpack slot. 0.2.1 takes it out with `InteractableSlot.SwapWithSlot` (RVA 0xE22A90), which removes it from the backpack slot and inserts it into the empty hand (or wrist, at mission end) slot after `CanSwapWithSlot` has asked both slots. The game's containers move items between slots the same way (`InventoryItemContainer.TryInteractWithHandle`). The mission-end floppy move had the same bug: at 18:57:56 it logged the same refusal and the floppy was not counted.
+- **A stored item went to an empty wrist slot.** The log shows `stored ... in backpack slot 3` and then, 8 to 190 ms later, `LEFT the backpack: ... the game moved it into another slot (SnowbreedGrabReleaseInteractableHandleSlot)`, four times. `Player.log` gives the call chain at the same moment: `ClientPlayerEquipment.UpdateWristSlotState`, then `MoveItemsFromSlotToContainer`, `InventoryItemContainer.TryInteractWithHandle`, `SwapWithSlot`, and `Saved items for RightWrist`. `UpdateWristSlotState` (RVA 0x27522F0) runs the frame after an item goes into a wheel slot marked `OnlyEnabledInSingleHandMode` (`HandleOnSingleHandSelectionWheelSlotInsertedEvent`, then `UnityExecutor.ExecuteNextFrame`). When you play with two controllers, it moves everything in those slots into the holster container, and the free slots there include your wrists. Wheel slots 3 and 4, the only ones that took wrist items, are such slots. When both wrists were full the move failed (`Could not find eligible empty slot for handle` in `Player.log`), which is why some items stayed. 0.2.1 puts a Harmony prefix on `ClientPlayerEquipment.MoveItemsFromSlotToContainer` (RVA 0x27526E0, called only by `UpdateWristSlotState` and `UpdateActiveItemContainer`). It skips the move for a slot that holds a backpack item, and, on another player's equipment, for a slot whose item is hidden. Every other move runs as in the game. The slot is claimed before the insert, so the item never reaches a wrist, not even for a frame.
+- **No sound.** The game has no sound of its own for a slot taking an item: the slot behaviours play none, and `HolsterHandleSlotAudio` has only a "failed to insert" sound. The sound an item makes when it lands in a slot or a hand after a tween is its grab sound (`ItemAudio.HandleOnTweenCompletedEvent` plays `grabbedAudio`). For most items that is `event:/ATF_PC/Character/Player/Player_pickup_object`, which VisualCues' log shows the game playing. 0.2.1 plays that event at your hand through `Vertigo.Audio.AudioUtils.PlayOneShotAt(string eventPath, ...)` when an item goes in. It plays on your PC only, like the haptic pulse. `store_sound` changes it.
+
 **Haptics.** The mod uses `Vertigo.Haptics.ControllerHapticsSystem.PlayHaptics(EControllerRole, duration, frequency, intensity)`, found among `ClientGame.Instance.systems`.
 
 ## Test plan (VR)
 
 Keep the MelonLoader console visible, or open `UserData\Backpack\log.md` afterwards. Both of you should have LootBeam installed, if you normally do.
 
-**Solo, first.** Start a solo mission.
+**Solo, first.** Start a solo mission with **both wrists empty**: that is when 0.2.0 moved stored items onto a wrist.
 
-1. **Startup.** The console shows `Backpack 0.2.0`. The log has `patch: installed a prefix ...`, two `hands:` lines, a `game:` line, and a `storage:` line such as `storage: 6 selection wheel slot(s): the holster is your inventory, ...`. Note how many slots it names.
-2. **Store.** Pick up a floppy, reach back and let go. There is a strong pulse, the floppy vanishes, no loot beam appears anywhere (look around and down), and the log has `stored (...) in backpack slot 1 (...)`. Store a syringe and a grenade the same way. If you get `store REFUSED ... no backpack slot took it`, send that line.
-3. **F5** (desktop) lists every backpack slot. Stored ones say `hidden`.
-4. **Take out.** Reach back with an empty hand and grip: the last item comes into your hand (`retrieved (...)`). Throw it on the floor: it stays there and gets its loot beam back. Take out the others.
-5. **Your inventory still works.** Use your holster (or wheel) as usual while things are in the backpack: holster a gun, draw it, open the wheel. Nothing from the backpack should appear there.
-6. **Mission end.** Finish with two floppies in the backpack and your wrists empty. The log shows `mission end:` lines with `retrieved (mission end) into the left wrist ...`, and the end screen counts them.
+1. **Startup.** The console shows `Backpack 0.2.1`. The log has `slot guard: installed a prefix on ClientPlayerEquipment.MoveItemsFromSlotToContainer`, `patch: installed a prefix ...`, two `hands:` lines, a `game:` line, and a `storage:` line such as `storage: 4 selection wheel slot(s): the holster is your inventory, ...`. If it says `slot guard: OFF`, stop and send the log: nothing will be stored.
+2. **Store goes straight in (fix 3), with a sound (fix 2).** Pick up a floppy, reach back over your shoulder and let go. You hear the item pick-up sound at your shoulder and feel a strong pulse. The floppy vanishes and does **not** appear on either wrist, not even briefly. Look at both wrists: they are still empty. The log has `stored (...) in backpack slot N` and, the first time, a `sound: played` line naming `event:/ATF_PC/Character/Player/Player_pickup_object`. Within a second it may add `slot guard: kept FloppyDiskItem ... in your backpack slot`, which means the game tried to move it to your wrist and was stopped. There must be **no** `LEFT the backpack: ... SnowbreedGrabReleaseInteractableHandleSlot` line.
+3. **A second item.** Store a syringe or a grenade the same way: the same sound, wrists still empty. With 4 wheel slots expect room for two wrist items. A third gives `store REFUSED ... no backpack slot took it` and drops as usual.
+4. **F5** (desktop) lists every backpack slot. The two stored items say `hidden`.
+5. **Take out (fix 1).** Reach back with an empty hand and grip. The last item you stored comes into that hand (`retrieved (grip in the zone) into the left hand: ...`, or `right hand`). Keep gripping, bring it forward, and throw it on the floor. It stays there and gets its loot beam back. Take out the other one with the other hand. There must be no `TryInsertItemIntoSlot returned False` or `move: ... CanSwapWithSlot` line. Grip in the zone once more with the backpack empty: a weak pulse, `the backpack is empty`.
+6. **Store, take out, store again.** Store an item, take it out, and store it again. Each store plays the sound, each take-out puts it in your hand, and the wrists stay empty throughout.
+7. **Your inventory still works.** Use your holster as usual while something is in the backpack: holster a gun, draw it, put a syringe on your wrist yourself and take it off again. Nothing from the backpack appears there, and the wrist takes the syringe as before.
+8. **Mission end.** Finish with one or two floppies in the backpack and your wrists empty. The log shows `mission end:` lines with `retrieved (mission end) into the left wrist ...`, and the end screen counts them. This is the only time a backpack item goes onto a wrist, on purpose.
 
-**Co-op (host and client).** Both of you have Backpack 0.2.0. Play one mission; do each step as host first, then swap roles in the next mission.
+**Co-op (host and client).** Both of you have Backpack 0.2.1. Play one mission; do each step as host first, then swap roles in the next mission.
 
-7. **Host stores, client watches.** The host stands still in view of the client and stores a floppy and a grenade. Client: you see the items vanish into the host and not land anywhere; nothing to pick up on the floor; no loot beam on or near the host. Host's log: `stored`, and no `LEFT the backpack` line.
-8. **Client tries to take it.** Client: walk to where the host stood and to the host's back, and try to grab. Nothing should be grabbable. Host's log must not show `another player took it`.
-9. **Name tag.** Client: look at the host. Two small icons sit just above the host's name tag (the floppy and the grenade). The client's log has `name tags: remote player 1 keeps 2 item(s) hidden in their inventory slots`. If the host uses the selection wheel, their wheel items count too.
-10. **Host takes out and drops.** The host takes the grenade out and drops it. Client: it appears in the host's hand, then on the floor with a loot beam, and can be picked up. The icon row above the host's name drops to one icon.
-11. **Swap roles** and repeat 7 to 10 with the client storing.
-12. **Mission end with floppies in the backpack** (host and client each): both end screens count them.
+9. **Host stores, client watches.** The host stands still in view of the client and stores a floppy and a grenade. Client: you see the items vanish into the host. They don't appear on the host's wrists or land anywhere, there is nothing to pick up on the floor, and there is no loot beam on or near the host. Host's log: `stored`, and no `LEFT the backpack` line.
+10. **Client tries to take it.** Client: walk to where the host stood and to the host's back, and try to grab. Nothing should be grabbable. Host's log must not show `another player took it`.
+11. **Name tag.** Client: look at the host. Two small icons sit just above the host's name tag (the floppy and the grenade). The client's log has `name tags: remote player 1 keeps 2 item(s) hidden in their inventory slots`.
+12. **Host takes out and drops.** The host takes the grenade out and drops it. Client: it appears in the host's hand, then on the floor with a loot beam, and can be picked up. The icon row above the host's name drops to one icon.
+13. **Swap roles** and repeat 9 to 12 with the client storing.
+14. **Mission end with floppies in the backpack** (host and client each): both end screens count them.
 
-**Send back** both players' `UserData\Backpack\log.md` and `MelonLoader\Latest.log`, and `crash-guard.txt` if there is one.
+**Send back** both players' `UserData\Backpack\log.md` and `MelonLoader\Latest.log`, the game's `%USERPROFILE%\AppData\LocalLow\Vertigo Games\AfterTheFall\Player.log`, and `crash-guard.txt` if there is one.
 
 ## Building
 
