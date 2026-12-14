@@ -8,6 +8,8 @@ Mods for **After the Fall**, the co-op VR zombie shooter by Vertigo Games, on St
 
 **StayPutVR** connects the game to the [StayPutVR](https://github.com/InconsolableCellist/StayPutVR) app. A zombie hit fires your shock device, a syringe heal vibrates it, and players who both allow it can bite each other.
 
+**VisualCues** shows what a Deaf or hard-of-hearing player cannot hear, quietly, at the edge of the view: enemies making noise beside or behind you, swarms, special enemies, the start and end of a fight, and a thumbstick call that points your friends to you. A port of the Dungeons of Eternity mod of the same name.
+
 ## Quickstart
 
 Find your game folder under Steam, usually `C:\Program Files (x86)\Steam\steamapps\common\After The Fall`. In Steam: **right-click the game → Manage → Browse local files**.
@@ -21,7 +23,7 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 
 **Settings** are plain text files that each mod creates on its first run, in `UserData\<mod name>\settings.txt` in the game folder. Saved changes apply while the game runs. The defaults need no editing.
 
-**Logs** are in `UserData\CustomAvatars\` (`status.md` and one `session-<time>.md` per run), `UserData\LaserBeam\log.md` and `UserData\StayPutVR\logs\`. MelonLoader's own log is `MelonLoader\Latest.log`. Those are the files to send when something breaks.
+**Logs** are in `UserData\CustomAvatars\` (`status.md` and one `session-<time>.md` per run), `UserData\LaserBeam\log.md`, `UserData\StayPutVR\logs\` and `UserData\VisualCues\logs\`. MelonLoader's own log is `MelonLoader\Latest.log`. Those are the files to send when something breaks.
 
 **Removing a mod** is deleting its DLL from `Mods`. Deleting `version.dll` from the game folder switches MelonLoader off entirely. Nothing is installed outside the game folder.
 
@@ -32,8 +34,9 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 | [CustomAvatars](src/CustomAvatars/README.md) | 0.9.4 | Only to see your avatar. Players without it see your normal body |
 | [LaserBeam](src/LaserBeam/README.md) | 0.2.0 | No |
 | [StayPutVR](src/StayPutVR/README.md) | 0.1.0 | Only for biting, which also needs CustomAvatars |
+| [VisualCues](src/VisualCues/README.md) | 0.3.0 | Only for the call, which also needs CustomAvatars |
 
-Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing.
+Each mod's page has its settings, keys and troubleshooting. CustomAvatars has been played in two-player missions. LaserBeam 0.2.0 and StayPutVR 0.1.0 are new and have had little testing. VisualCues has had two two-player headset runs; 0.3.0 is the quieter redesign the second one asked for.
 
 ## Your avatar
 
