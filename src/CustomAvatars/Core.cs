@@ -4,7 +4,7 @@ using CustomAvatars;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Core), "CustomAvatars", "0.9.3", "Foxipso")]
+[assembly: MelonInfo(typeof(Core), "CustomAvatars", "0.9.4", "Foxipso")]
 [assembly: MelonGame("Vertigo Games", "AfterTheFall")]
 
 namespace CustomAvatars
@@ -28,7 +28,7 @@ namespace CustomAvatars
     /// </summary>
     public class Core : MelonMod
     {
-        public const string Version = "0.9.3";
+        public const string Version = "0.9.4";
         private const float ScanInterval = 1f;
 
         public static Core Instance { get; private set; }

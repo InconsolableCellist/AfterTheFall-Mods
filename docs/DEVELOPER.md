@@ -106,9 +106,9 @@ Changing `avatar` loads the new file. Changing `scale`, `hand_roll` or `update_w
 
 Shader behaviour in this game is learned by trying, so the choice of shader is data in `materials.txt`, not code. Saving it rebuilds the materials without reloading the avatar.
 
-- `[defaults]` names the game shader for each alpha mode (`opaque`, `cutout`, `blend`) and a `fallback`. All default to `Vertigo/Character/Skin`, with `Vertigo/SimpleLit/Albedo` as the fallback. Blended materials are drawn as cutout for now, and the log says so per material.
+- `[defaults]` names the game shader for each alpha mode (`opaque`, `cutout`, `blend`) and a `fallback`. `opaque` and `cutout` default to `Vertigo/Character/Skin`, with `Vertigo/SimpleLit/Albedo` as the fallback. `blend` is `auto` (a game shader that blends, see 0.9.4), `cutout`, `hide` or a shader name.
 - `[shader <name>]` says which property of that shader gets what: `base`, `cutoff`, `onnr`, `emission`, `emission_color`, `normal`, `cull`. Each is a property name, `auto` (look it up in the shader's own property list) or `none`.
-- `[material <name>]` overrides one avatar material: `shader`, `alpha` (`opaque` or `cutout`), `cutoff`, `queue`, and any role above. The material names are in the log.
+- `[material <name>]` overrides one avatar material: `shader`, `alpha` (`opaque`, `cutout`, `blend` or `hide`), `cutoff`, `queue`, and any role above. The material names are in the log.
 - A key starting with `_` sets that property directly: a number for a float, `r, g, b, a` for a colour or vector.
 
 Every float, colour and vector of the chosen shader is set explicitly, to the shader's own default unless the table or the avatar says otherwise, and the session log lists the final value of every property per material.
@@ -183,6 +183,15 @@ A fault in native game code (an access violation) cannot be caught by the mod; i
 ### What to check in the log
 
 Search for `Net sync`: `gate` lines (every change with its reason), `hello sent`, `handshake complete with peer #xxxx`, `announce sent`, `announce from #xxxx: ... found here as` or `NOT in the Avatars folder`, `acknowledged`, `face for #xxxx on body`, `drop:`, `STOPPED`, and every 10 s `Net sync (every 10 s)` with packets and bytes by type next to the game's own Photon traffic. Players appear only as short hashes of their host id; names and ids are never written in clear.
+
+## What 0.9.4 changed
+
+- **The torso no longer covers the ammo pouches after walking backward.** The first-person hips were a point in the world that followed the head with a dead zone for leaning. Walking backward with the stick left them in front of the head, and they stayed at the zone's edge after stopping (0.08 m standing, 0.33 m seated with a 0.55 m torso). `HipsFollow.cs` now carries them with the play space (`LocalRig.Base`), and walking brings them back under the head. Stick turns carry the torso's heading too. The state line logs how far the hips are in front of their place. `src/MathTest` covers it.
+- **Blended materials are see-through.** Up to 0.9.3 they were drawn as cutout, so a lens over the eyes at alpha 0.74 was a solid dark shell. They now get `Vertigo/FX/Particle/Particle Lit AlphaBlend`, or the `Unlit` one if that is not loaded. `Vertigo/Character/Skin` has a fixed opaque blend state, so it cannot blend. The chosen shader was read from the game's files: `SrcAlpha OneMinusSrcAlpha`, ZWrite off, queue 3000, stereo instancing variants, lit by the main light and ambient, and alpha = base texture alpha x vertex colour alpha. Not yet seen in the headset.
+- It also multiplies by the vertex colour, which the Skin shader ignores, and it always culls back faces. Meshes without vertex colours count as white.
+- `blend = Vertigo/Character/Skin`, the old default that every existing `materials.txt` holds, is read as `auto`. `blend = cutout` brings the old look back; `hide` leaves blended materials out (their passes are switched off). A `[material]` section can say `alpha = blend` or `alpha = hide`.
+- A shader whose render queue is below 2900 does not blend, so a blended material given one is drawn as cutout. If no blending shader is loaded, a material with a tint alpha below 0.9 is hidden and any other is drawn as cutout.
+- **Cutout materials are drawn solid in this game.** No compiled pixel program of `Vertigo/Character/Skin` or `Vertigo/SimpleLit/Albedo` discards a pixel, so `_AlphaCutoff` and the `cutoff` key have no effect with them. Not changed in this version.
 
 ## What 0.9.3 changed
 

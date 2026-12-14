@@ -29,7 +29,7 @@ CustomAvatars also needs an avatar file. See [Your avatar](#your-avatar) below.
 
 | Mod | Version | Do your friends need it? |
 |---|---|---|
-| [CustomAvatars](src/CustomAvatars/README.md) | 0.9.3 | Only to see your avatar. Players without it see your normal body |
+| [CustomAvatars](src/CustomAvatars/README.md) | 0.9.4 | Only to see your avatar. Players without it see your normal body |
 | [LaserBeam](src/LaserBeam/README.md) | 0.2.0 | No |
 | [StayPutVR](src/StayPutVR/README.md) | 0.1.0 | Only for biting, which also needs CustomAvatars |
 

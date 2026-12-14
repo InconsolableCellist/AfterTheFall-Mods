@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Include="..\CustomAvatars\UnityMath.cs" Link="Shared\UnityMath.cs" />
     <Compile Include="..\CustomAvatars\HeightEstimate.cs" Link="Shared\HeightEstimate.cs" />
+    <Compile Include="..\CustomAvatars\HipsFollow.cs" Link="Shared\HipsFollow.cs" />
   </ItemGroup>
 
 </Project>

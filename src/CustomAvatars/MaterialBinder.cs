@@ -47,13 +47,13 @@ namespace CustomAvatars
 #   A key that starts with _ sets that property directly: a number for a float, or
 #     r, g, b, a for a colour or vector (colours as you would pick them, sRGB).
 # In [material] sections also:
-#   shader = <game shader name>, alpha = opaque | cutout, cutoff = <number>, queue = <number>
+#   shader = <game shader name>, alpha = opaque | cutout | blend | hide, cutoff = <number>, queue = <number>
 
 [defaults]
 opaque = Vertigo/Character/Skin
 cutout = Vertigo/Character/Skin
-# Blended materials are drawn as cutout for now.
-blend = Vertigo/Character/Skin
+# Blended (see-through) materials: auto, cutout, hide, or the name of a game shader that blends.
+blend = auto
 # Used when the shader chosen above is not loaded.
 fallback = Vertigo/SimpleLit/Albedo
 
@@ -155,6 +155,32 @@ emission_color = _EmissionColor
         private static readonly string[] CullNames = { "_Cull", "_CullMode" };
         private static readonly string[] OnnrNames = { "_ONNR" };
 
+        /// <summary>
+        /// The game's alpha-blending shaders for <c>blend = auto</c>, best first. Both are in
+        /// resources.assets, not in one level's file. Their blend state is SrcAlpha OneMinusSrcAlpha
+        /// with ZWrite off, and the alpha is the base texture's times the vertex colour's. The
+        /// shaders for opaque materials have a fixed opaque blend state, so no property or render
+        /// queue makes them blend.
+        /// </summary>
+        private static readonly string[] BlendShaders =
+        {
+            "Vertigo/FX/Particle/Particle Lit AlphaBlend",
+            "Vertigo/FX/Particle/Particle Unlit AlphaBlend",
+        };
+
+        /// <summary>The blend default up to 0.9.3. It is still in the materials.txt of every older install and means auto.</summary>
+        private const string OldBlendDefault = "Vertigo/Character/Skin";
+
+        /// <summary>A shader with a render queue from here on is drawn after the opaque ones and blends.</summary>
+        private const int TransparentQueue = 2900;
+
+        /// <summary>
+        /// The passes URP draws, by LightMode tag. A hidden material has them switched off. A high
+        /// cutoff would not hide it: the game's Skin and SimpleLit shaders have _AlphaCutoff but
+        /// never discard a pixel.
+        /// </summary>
+        private static readonly string[] DrawnPasses = { "UniversalForward", "UniversalForwardOnly", "SRPDefaultUnlit", "DepthOnly", "DepthNormals", "ShadowCaster" };
+
         private static readonly Dictionary<string, Shader> ShaderCache = new Dictionary<string, Shader>(StringComparer.Ordinal);
         public static readonly List<string> StatusLines = new List<string>();
 
@@ -198,30 +224,24 @@ emission_color = _EmissionColor
             // Alpha mode.
             var alpha = n.Alpha;
             var alphaNote = $"{n.Alpha} in the source";
+            var hide = false;
             var alphaSetting = matSec?.Get("alpha");
             if (alphaSetting != null)
             {
                 if (alphaSetting.Equals("opaque", StringComparison.OrdinalIgnoreCase)) alpha = AlphaMode.Opaque;
                 else if (alphaSetting.Equals("cutout", StringComparison.OrdinalIgnoreCase)) alpha = AlphaMode.Cutout;
-                alphaNote += $", {alpha} by materials.txt";
-            }
-            var sourceAlpha = alpha;
-            if (alpha == AlphaMode.Blend)
-            {
-                alpha = AlphaMode.Cutout;
-                alphaNote += ", drawn as Cutout because blending is not supported yet";
+                else if (alphaSetting.Equals("blend", StringComparison.OrdinalIgnoreCase)) alpha = AlphaMode.Blend;
+                else if (alphaSetting.Equals("hide", StringComparison.OrdinalIgnoreCase)) hide = true;
+                alphaNote += $", {(hide ? "hidden" : alpha.ToString())} by materials.txt";
             }
 
             // Shader.
             string why;
             var shaderName = matSec?.Get("shader");
             if (shaderName != null) why = $"[material {md.Name}] in materials.txt";
-            else
-            {
-                var key = sourceAlpha == AlphaMode.Blend ? "blend" : alpha == AlphaMode.Cutout ? "cutout" : "opaque";
-                shaderName = MaterialTable.Defaults.Get(key) ?? "Vertigo/Character/Skin";
-                why = $"the default for {key}";
-            }
+            else if (alpha == AlphaMode.Blend && !hide) shaderName = BlendShader(n, ref alpha, ref hide, ref alphaNote, out why);
+            else shaderName = DefaultShader(alpha, out why);
+            if (hide) alpha = AlphaMode.Cutout;
             var shader = FindShader(shaderName);
             if (shader == null)
             {
@@ -243,6 +263,12 @@ emission_color = _EmissionColor
             var mat = new Material(shader) { name = $"CustomAvatars {md.Name}" };
             mat.hideFlags = HideFlags.DontUnloadUnusedAsset;
             MaterialTable.Shaders.TryGetValue(shader.name, out var shaderSec);
+            // A new material has its shader's own queue, which tells whether the shader blends.
+            if (alpha == AlphaMode.Blend && mat.renderQueue < TransparentQueue)
+            {
+                alpha = AlphaMode.Cutout;
+                alphaNote += $", drawn as Cutout because `{shader.name}` does not blend (queue {mat.renderQueue})";
+            }
 
             var props = new List<Prop>();
             var count = shader.GetPropertyCount();
@@ -348,7 +374,12 @@ emission_color = _EmissionColor
             else if (n.TintBaked) notes.Add($"tint ({tint[0]:0.##}, {tint[1]:0.##}, {tint[2]:0.##}, {tint[3]:0.##}) is baked into the base texture");
             if (n.NormalTexture >= 0 && (normalProp == null || normalTex == null)) notes.Add($"normal map not used ({(normalProp == null ? "the shader has no normal map property; normals into _ONNR are a later step" : "it failed to load")})");
             if (n.EmissionTexture >= 0 && emissionProp == null) notes.Add("emission texture not used (no emission texture property)");
-            if (alpha == AlphaMode.Cutout && cutoffProp == null) notes.Add("cutout requested, but the shader has no cutoff property");
+            if (hide)
+            {
+                foreach (var pass in DrawnPasses) mat.SetShaderPassEnabled(pass, false);
+                notes.Add("hidden: its passes are switched off");
+            }
+            else if (alpha == AlphaMode.Cutout && cutoffProp == null) notes.Add("cutout requested, but the shader has no cutoff property");
             if (n.Cull != NeutralAvatar.CullMode.Back && cullProp == null) notes.Add($"cull {n.Cull} requested, but the shader has no cull property; the shader's own culling applies");
             if (onnrProp != null) notes.Add($"`{onnrProp}` = the neutral texture ({OnnrText})");
 
@@ -363,8 +394,50 @@ emission_color = _EmissionColor
             var kws = new List<string>();
             if (kw != null) for (var i = 0; i < kw.Length; i++) kws.Add(kw[i]);
             log.Add($"  - keywords [{string.Join(" ", kws)}]");
-            StatusLines.Add($"`{md.Name}`: `{md.Shader}` -> `{shader.name}` ({why}); alpha {alpha}; {string.Join("; ", notes)}");
+            StatusLines.Add($"`{md.Name}`: `{md.Shader}` -> `{shader.name}` ({why}); alpha {(hide ? "hidden" : alpha.ToString())}; {string.Join("; ", notes)}");
             return mat;
+        }
+
+        private static string DefaultShader(AlphaMode alpha, out string why)
+        {
+            var key = alpha == AlphaMode.Cutout ? "cutout" : "opaque";
+            why = $"the default for {key}";
+            return MaterialTable.Defaults.Get(key) ?? "Vertigo/Character/Skin";
+        }
+
+        /// <summary>The shader for a blended material, by the blend default. May turn the material into a cutout or hide it.</summary>
+        private static string BlendShader(NormalizedMaterial n, ref AlphaMode alpha, ref bool hide, ref string alphaNote, out string why)
+        {
+            var setting = MaterialTable.Defaults.Get("blend") ?? "auto";
+            if (setting.Equals("cutout", StringComparison.OrdinalIgnoreCase))
+            {
+                alpha = AlphaMode.Cutout;
+                alphaNote += ", Cutout by the blend default";
+                return DefaultShader(alpha, out why);
+            }
+            if (setting.Equals("hide", StringComparison.OrdinalIgnoreCase))
+            {
+                hide = true;
+                alphaNote += ", hidden by the blend default";
+                return DefaultShader(AlphaMode.Cutout, out why);
+            }
+            if (!setting.Equals("auto", StringComparison.OrdinalIgnoreCase) && setting != OldBlendDefault)
+            {
+                why = "the default for blend";
+                return setting;
+            }
+            foreach (var name in BlendShaders)
+            {
+                if (FindShader(name) == null) continue;
+                why = "the first loaded blending shader";
+                return name;
+            }
+            // Nothing that blends is loaded. A see-through overlay drawn solid covers what is under
+            // it, so it is left out. Any other blended material is drawn as a cutout.
+            alpha = AlphaMode.Cutout;
+            hide = n.BaseColor[3] < 0.9f;
+            alphaNote += $", {(hide ? "hidden" : "drawn as Cutout")} because no blending shader is loaded";
+            return DefaultShader(alpha, out why);
         }
 
         private static string FinalValues(Material mat, List<Prop> props)

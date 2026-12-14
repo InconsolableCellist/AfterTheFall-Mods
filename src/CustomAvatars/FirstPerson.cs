@@ -189,7 +189,9 @@ namespace CustomAvatars
             var r = Target(false, out _usableRight);
             Perf.SubEnd(Perf.Sub.HandTargets, __tg);
             var __bs = Perf.SubBegin();
-            _solver.Solve(cam.Pos(), cam.Rot(), _floor, _multiplier, Clock.Dt, l, r);
+            var space = LocalRig.Base;
+            _solver.Solve(cam.Pos(), cam.Rot(), _floor, _multiplier, Clock.Dt, l, r,
+                          Interop.Alive(space) ? (space.Pos(), space.Rot()) : ((Vector3, Quaternion)?)null);
             Perf.SubEnd(Perf.Sub.BodySolve, __bs);
             if (_hands.Usable(_hands.Left, Gloves.Left)) _hands.ApplyFingers(_hands.Left, Gloves.Left, Gloves.Left.Frame);
             if (_hands.Usable(_hands.Right, Gloves.Right)) _hands.ApplyFingers(_hands.Right, Gloves.Right, Gloves.Right.Frame);
@@ -542,7 +544,7 @@ namespace CustomAvatars
             var cam = LocalRig.HeadTr;
             var sb = new StringBuilder();
             sb.Append($"head {cam.Pos().y - _floor:0.000} m above the floor; {FloorLine}; scale {ScaleLine}; ");
-            sb.Append($"hips {_solver.HipsHeight:0.000} m above the floor, sitting {_solver.Sitting:0.00}{_solver.Bent}, torso yaw {_solver.BodyYaw:0} vs head {_solver.HeadYaw:0}, head bone miss {_solver.HeadMiss:0.000} m, {_solver.Steps} steps, hips moving {_solver.HipsSpeed:0.0} m/s{(_solver.HipsSpeed > 0.5f ? " (feet glide)" : "")}; ");
+            sb.Append($"hips {_solver.HipsHeight:0.000} m above the floor, sitting {_solver.Sitting:0.00}{_solver.Bent}, torso yaw {_solver.BodyYaw:0} vs head {_solver.HeadYaw:0}, head bone miss {_solver.HeadMiss:0.000} m, {_solver.Steps} steps, hips {_solver.HipsLag:+0.00;-0.00} m in front of their place under the head, moving {_solver.HipsSpeed:0.0} m/s{(_solver.HipsSpeed > 0.5f ? " (feet glide)" : "")}; ");
             foreach (var left in new[] { true, false })
             {
                 var arm = left ? _solver.Arms.Left : _solver.Arms.Right;

@@ -136,6 +136,7 @@ namespace AtfMathTest
 
             Matrices();
             Heights();
+            Hips();
             Console.WriteLine($"\n{_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
         }
@@ -264,6 +265,43 @@ namespace AtfMathTest
             slow.Reset(0f);
             for (t = 0f; t < 40f; t += 1f / 72f) slow.Add(t, t < 20f ? 1.80f : 1.64f - 0f, true);
             Check(Near(slow.Value, 1.64f, 0.01f), $"a smaller change (1.80 then 1.64 m, a jump of 0.16 m) is followed within the 20 s window: {slow.Value:0.000} m");
+        }
+
+        // ---- 0.9.4: the hips stayed in front of the head after walking backward ----
+
+        private static void Hips()
+        {
+            Console.WriteLine("\n== hips after walking backward with the stick (a 0.55 m torso; + is in front of the head)");
+            const float torso = 0.55f, dt = 1f / 90f;
+            foreach (var sitting in new[] { 0f, 1f })
+            {
+                var zone = (0.15f + 0.45f * sitting) * torso;
+                float Walk(bool carry, float speed)
+                {
+                    Vector3 hips = Vector3.zero, head = Vector3.zero;
+                    for (var t = 0f; t < 5f; t += dt)
+                    {
+                        var step = new Vector3(0f, 0f, t < 2f ? speed * dt : 0f);   // 2 s of walking, then 3 s still
+                        if (carry) hips = HipsFollow.Carry(hips, head, head + step, 0f);
+                        head += step;
+                        hips = HipsFollow.Step(hips, head, zone, carry && t < 2f, dt);
+                    }
+                    return hips.z - head.z;
+                }
+                var name = sitting > 0f ? "seated" : "standing";
+                var old = Walk(false, -2f);
+                Check(old > 0.9f * zone, $"{name}, without the play space (0.9.3): the hips stay {old:0.00} m in front, the reported fault");
+                Check(Near(Walk(true, -2f), 0f, 1e-3f) && Near(Walk(true, 2f), 0f, 1e-3f), $"{name}, carried with it: under the head after walking backward and forward");
+            }
+            var lean = Vector3.zero;
+            for (var t = 0f; t < 3f; t += dt) lean = HipsFollow.Step(lean, new Vector3(0f, 0f, 0.07f), 0.15f * torso, false, dt);
+            Check(Near(lean, Vector3.zero), "a 7 cm lean, standing still: the hips stay");
+            var back = new Vector3(0f, 0f, 0.3f);
+            for (var t = 0f; t < 2f; t += dt) back = HipsFollow.Step(back, Vector3.zero, 0.6f * torso, true, dt);
+            Check(back.magnitude < 0.01f, $"seated with the hips 0.3 m in front: 2 s of walking brings them back ({back.magnitude:0.000} m)");
+            // A 90 degree snap turn about the head at (1, 0, 0): the origin swings from (0, 0, 0) to (1, 0, 1).
+            var turned = HipsFollow.Carry(new Vector3(1f, 0f, 0.1f), Vector3.zero, new Vector3(1f, 0f, 1f), 90f);
+            Check(Near(turned, new Vector3(1.1f, 0f, 0f), 1e-4f), $"a snap turn turns the hips about the head: {S(turned)}");
         }
     }
 }

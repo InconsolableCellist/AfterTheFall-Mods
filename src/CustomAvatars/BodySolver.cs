@@ -24,7 +24,6 @@ namespace CustomAvatars
     {
         private const float TurnDeadBand = 40f;         // degrees the head may turn before the torso is dragged
         private const float TurnFollowRate = 1.5f;      // 1/s, the torso's slow follow inside the dead band
-        private const float HipsFollowRate = 3f;        // 1/s
         private const float StepSeconds = 0.3f;
         private const float StepTurn = 30f;
 
@@ -57,6 +56,9 @@ namespace CustomAvatars
         private bool _started;
         private float _bodyYaw;
         private Vector3 _hipsXZ;
+        private Vector3 _basePos;
+        private float _baseYaw;
+        private bool _hasBase;
         private sealed class Foot { public Vector3 Pos, From; public float Yaw, FromYaw, T = -1f; }
         private readonly Foot[] _feet = { new Foot(), new Foot() };
         public int Steps { get; private set; }
@@ -67,6 +69,7 @@ namespace CustomAvatars
         public bool HipsCapped;
         private Vector3 _lastHipsFloor;
         public float HipsSpeed;
+        public float HipsLag;                           // m the hips are in front of (+) or behind (-) their place under the head
 
         public BodySolver(AvatarModel model)
         {
@@ -170,10 +173,12 @@ namespace CustomAvatars
 
         /// <summary>
         /// Poses the avatar. <paramref name="m"/> multiplies the stored root scale. A side whose
-        /// target is null hangs at rest.
+        /// target is null hangs at rest. <paramref name="playSpace"/> is the object the headset is
+        /// tracked in, which the stick moves and turns; null when unknown.
         /// </summary>
         public void Solve(Vector3 camPos, Quaternion camRot, float floor, float m, float dt,
-                          (Vector3 pos, Quaternion rot, Vector3 fingers)? left, (Vector3 pos, Quaternion rot, Vector3 fingers)? right)
+                          (Vector3 pos, Quaternion rot, Vector3 fingers)? left, (Vector3 pos, Quaternion rot, Vector3 fingers)? right,
+                          (Vector3 pos, Quaternion rot)? playSpace)
         {
             dt = Mathf.Clamp(dt, 0f, 0.1f);
             for (var i = 1; i < _model.Nodes.Length; i++)
@@ -188,6 +193,8 @@ namespace CustomAvatars
             // The head.
             var headRot = camRot * Quaternion.Inverse(_viewRest) * _headRestRot;
             var headPos = camPos - headRot * (_eyeOffsetInHead * m);
+
+            var walking = CarryWithPlaySpace(playSpace, dt);
 
             // The torso's turn: the head's heading, which still works looking straight down or up.
             var cf = camRot * Vector3.forward;
@@ -213,14 +220,8 @@ namespace CustomAvatars
             // a lean moves the head and not the hips), are pulled toward it outside the zone, and
             // never lag more than twice the zone.
             var zone = (0.15f + 0.45f * Sitting) * torso;
-            var lag = _hipsXZ - desired;
-            if (lag.magnitude > zone)
-            {
-                var edge = desired + lag.normalized * zone;
-                _hipsXZ = Vector3.Lerp(_hipsXZ, edge, 1f - Mathf.Exp(-HipsFollowRate * dt));
-                lag = _hipsXZ - desired;
-                if (lag.magnitude > 2f * zone) _hipsXZ = desired + lag.normalized * 2f * zone;
-            }
+            _hipsXZ = HipsFollow.Step(_hipsXZ, desired, zone, walking, dt);
+            HipsLag = Vector3.Dot(_hipsXZ - desired, bodyFwd);
             var toHead = new Vector3(headPos.x - _hipsXZ.x, 0f, headPos.z - _hipsXZ.z);
             if (toHead.magnitude > 0.8f * torso) { _hipsXZ = new Vector3(headPos.x, 0f, headPos.z) - toHead.normalized * 0.8f * torso; toHead = toHead.normalized * 0.8f * torso; }
             var hipsY = headPos.y - Mathf.Sqrt(Mathf.Max(0f, torso * torso - toHead.sqrMagnitude));
@@ -296,6 +297,31 @@ namespace CustomAvatars
             SetArm(Arms.Right, right);
             Arms.Apply();
             _started = true;
+        }
+
+        /// <summary>
+        /// Moves the hips and the torso's turn with the play space, so walking or turning with
+        /// the stick is not taken for a lean. Returns whether the stick is walking the player.
+        /// </summary>
+        private bool CarryWithPlaySpace((Vector3 pos, Quaternion rot)? playSpace, float dt)
+        {
+            if (!playSpace.HasValue) { _hasBase = false; return false; }
+            var pos = playSpace.Value.pos;
+            var f = playSpace.Value.rot * Vector3.forward;
+            var yaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+            var had = _hasBase && _started;
+            var oldPos = _basePos;
+            var turn = Mathf.DeltaAngle(_baseYaw, yaw);
+            _basePos = pos;
+            _baseYaw = yaw;
+            _hasBase = true;
+            if (!had) return false;
+            var step = new Vector2(pos.x - oldPos.x, pos.z - oldPos.z).magnitude;
+            // A turn swings the play space's origin around the head, so only a step without one is walking.
+            if (step > HipsFollow.Teleport && Mathf.Abs(turn) < 1f) { _started = false; return false; }
+            _hipsXZ = HipsFollow.Carry(_hipsXZ, oldPos, pos, turn);
+            _bodyYaw += turn;
+            return dt > 1e-4f && Mathf.Abs(turn) < 1f && step / dt > HipsFollow.WalkSpeed;
         }
 
         private static void SetArm(ArmSolver.Arm arm, (Vector3 pos, Quaternion rot, Vector3 fingers)? target)

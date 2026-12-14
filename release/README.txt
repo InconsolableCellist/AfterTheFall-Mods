@@ -1,4 +1,4 @@
-CustomAvatars 0.9.3 for After the Fall
+CustomAvatars 0.9.4 for After the Fall
 ======================================
 
 Wear your own avatar in After the Fall: in the hub mirror, and when you look down in first
