@@ -5,11 +5,11 @@ A backpack behind your head for After the Fall, so floppy disks and other wrist 
 - **Store:** hold an item your wrist slot would take, reach over your shoulder and let go. It goes into the backpack.
 - **Take out:** reach over your shoulder with an empty hand and grip. The last item you stored comes out into that hand. It is a stack: last in, first out.
 
-You feel a short pulse when your hand enters the zone, and a stronger one when an item goes in or comes out. An item going in also plays a sound (`store_sound`). While a hand is in the zone a small dot sits on it. It is green when the held item can go in, blue when there is something to take out, red when the backpack is full or the item isn't accepted, and grey when there is nothing to do.
+You feel a short pulse when your hand enters the zone, and a stronger one when an item goes in or comes out. An item going in should also play a sound (`store_sound`), but that does not work yet in 0.2.1. While a hand is in the zone a small dot sits on it. It is green when the held item can go in, blue when there is something to take out, red when the backpack is full or the item isn't accepted, and grey when there is nothing to do.
 
 Other players' stored items show as small icons just above their name tags, if you have the mod.
 
-Version 0.2.1. Stored items go into hidden slots of your own inventory (since 0.2.0), so other players don't see them on the floor or pick them up, and LootBeam doesn't mark them. 0.2.1 fixes the three bugs of the first 0.2.0 session: items couldn't be taken out, a stored item jumped onto an empty wrist slot, and storing made no sound (see **Fixed in 0.2.1**). **0.2.1 has not been played yet**; please run the test plan below. Please read **Limits** before you put mission loot in it.
+Version 0.2.1. Stored items go into hidden slots of your own inventory (since 0.2.0), so other players don't see them on the floor or pick them up, and LootBeam doesn't mark them. 0.2.1 fixes the three bugs of the first 0.2.0 session: items couldn't be taken out, a stored item jumped onto an empty wrist slot, and storing made no sound (see **Fixed in 0.2.1**). The first three-player session with 0.2.1 (2026-12-13) stored 8 items and took 5 out by hand, all kept off the wrists, and moved a floppy onto the wrist at the mission end. Two boosters left in the backpack were lost with the mission, as **Limits** says. **Known problem: the store sound does not play** (a `TypeLoadException` in the log). Please read **Limits** before you put mission loot in it.
 
 ## Install
 
