@@ -11,6 +11,8 @@ Other players' stored items show as small icons just above their name tags, if y
 
 Version 0.2.1. Stored items go into hidden slots of your own inventory (since 0.2.0), so other players don't see them on the floor or pick them up, and LootBeam doesn't mark them. 0.2.1 fixes the three bugs of the first 0.2.0 session: items couldn't be taken out, a stored item jumped onto an empty wrist slot, and storing made no sound (see **Fixed in 0.2.1**). The first three-player session with 0.2.1 (2026-12-13) stored 8 items and took 5 out by hand, all kept off the wrists, and moved a floppy onto the wrist at the mission end. Two boosters left in the backpack were lost with the mission, as **Limits** says. **Known problem: the store sound does not play** (a `TypeLoadException` in the log). Please read **Limits** before you put mission loot in it.
 
+**Known issue: the backpack doesn't work if you use the selection wheel for your items.** Use the holster instead. You choose between them at the calibration machine.
+
 ## Install
 
 Copy `Backpack.dll` into the game's `Mods` folder. The first start writes `UserData\Backpack\settings.txt`.
@@ -57,7 +59,7 @@ If the game crashes inside one of the mod's calls into the game, `crash-guard.tx
 The game already has a hidden inventory: the **selection wheel**. Its items sit in real player slots, and when the wheel closes, each slot hides its item (`SelectionWheelHandleSlotBehaviour.OnDisable` calls `InteractableSlot.SetInteractableHidden`). Every player has both a selection wheel and a holster, on the server too, and uses one of them, chosen at the calibration machine. The backpack uses the slots of the **other** one:
 
 - If you use the holster, the backpack uses the selection wheel's slots.
-- If you use the selection wheel, the backpack uses the holster's slots.
+- If you use the selection wheel, the backpack is meant to use the holster's slots, but **this does not work in 0.2.1**.
 
 An item goes in with the game's own insert, and then the slot hides it with the game's own hide. Both are slot actions that the game sends to the server and the server sends to everyone, exactly as for the wheel. So on every PC the item is in your slot and hidden, not on the floor. Taking it out unhides the slot and moves the item into your hand with the game's slot-to-slot move (`InteractableSlot.SwapWithSlot`), the move the game's own containers use.
 

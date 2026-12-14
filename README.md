@@ -46,6 +46,8 @@ Each mod's page has its settings, keys and troubleshooting. CustomAvatars, Backp
 
 Known problem: Backpack 0.2.1 stores and returns items, but the sound it should play when you store one does not play.
 
+Known issue: the backpack doesn't work if you use the selection wheel for your items. Use the holster instead. You choose between them at the calibration machine.
+
 ## Your avatar
 
 An avatar is two files, `<name>.navatar` and `<name>.manifest.json`, made from the Unity project of your VRChat avatar.
