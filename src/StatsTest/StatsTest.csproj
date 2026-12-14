@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test of Stats' pure parts in src/Stats/: the shared-stats packet (ShareWire) and what is kept
+    of it and how it goes into a row (ShareBook: sequence order, one id per sender, the 15 s
+    staleness, the per-sender throttle, the merge). Runs without the game or Unity:
+    dotnet run -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>StatsTest</AssemblyName>
+    <RootNamespace>StatsTest</RootNamespace>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Stats\Columns.cs" Link="Shared\Columns.cs" />
+    <Compile Include="..\Stats\ShareWire.cs" Link="Shared\ShareWire.cs" />
+    <Compile Include="..\Stats\ShareBook.cs" Link="Shared\ShareBook.cs" />
+  </ItemGroup>
+
+</Project>
