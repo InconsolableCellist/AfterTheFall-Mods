@@ -13,3 +13,6 @@ obj/
 *.avatar
 *.navatar
 *.manifest.json
+
+# Local build output staged for testing, never committed.
+staging/

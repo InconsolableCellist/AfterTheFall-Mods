@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test of Backpack's pure decisions in src/Backpack/Plan.cs: which inventory container holds
+    the backpack, the capacity cap, and the name tag row's layout. Runs without the game or Unity:
+    dotnet run -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>BackpackTest</AssemblyName>
+    <RootNamespace>BackpackTest</RootNamespace>
+    <EnableDefaultItems>true</EnableDefaultItems>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Backpack\Plan.cs" Link="Shared\Plan.cs" />
+  </ItemGroup>
+
+</Project>
